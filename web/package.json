@@ -1,0 +1,19 @@
+{
+  "name": "ai-3d-modeler-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Three.js + Vite による軽量3Dモデリング＆マルチビュー＆赤ペン添削アプリ",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "dependencies": {
+    "lil-gui": "^0.20.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

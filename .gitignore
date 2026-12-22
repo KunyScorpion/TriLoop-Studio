@@ -1,0 +1,28 @@
+# Node.js / Vite
+node_modules/
+web/dist/
+.vite/
+web/.vite/
+
+# Python / Blender
+__pycache__/
+*.py[cod]
+*$py.class
+*.blend1
+*.blend2
+
+# エクスポート出力（.gitkeep のみ管理）
+exports/*.glb
+exports/*.gltf
+exports/*.png
+exports/*.jpg
+exports/*.jpeg
+exports/*.blend
+!exports/.gitkeep
+
+# ログ・OS / エディタ
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

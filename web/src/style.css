@@ -1,0 +1,437 @@
+:root {
+  --bg-top: #1c222d;
+  --bg-bottom: #11151d;
+  --panel-bg: rgba(18, 22, 30, 0.78);
+  --panel-border: rgba(255, 255, 255, 0.12);
+  --text-main: #edf1f7;
+  --text-dim: #9aa7ba;
+  --accent: #3b82f6;
+  --accent-red: #ff3b5c;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #fb7185;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+  color: var(--text-main);
+  font-family: 'Segoe UI', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
+  user-select: none;
+}
+
+#viewport-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+#gl-canvas,
+#annotation-canvas,
+#pane-overlay,
+.ref-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#gl-canvas {
+  display: block;
+  z-index: 2;
+}
+
+#ref-layer-bg {
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#ref-layer-fg {
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ref-pane-box {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ref-pane-box img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: center center;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+}
+
+#pane-overlay {
+  z-index: 4;
+  pointer-events: none;
+}
+
+.pane-frame {
+  position: absolute;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+
+.pane-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #f3f6fb;
+  background: rgba(10, 14, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+#annotation-canvas {
+  z-index: 5;
+  pointer-events: none;
+  touch-action: none;
+}
+
+#annotation-canvas.active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+#annotation-canvas.text-mode {
+  pointer-events: auto;
+  cursor: text;
+}
+
+/* 上部ドック（重なり防止の縦積みコンテナ） */
+#top-dock {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 20px);
+  pointer-events: none;
+}
+
+#toolbar,
+#annotation-bar {
+  pointer-events: auto;
+}
+
+/* 上部ツールバー */
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  max-width: calc(100vw - 20px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.toolbar-brand {
+  font-size: 12px;
+  font-weight: 700;
+  color: #93c5fd;
+  letter-spacing: 0.04em;
+  padding: 0 6px 0 2px;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.tb-btn,
+.ab-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.08s;
+  white-space: nowrap;
+}
+
+.tb-btn:hover,
+.ab-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.tb-btn:active,
+.ab-btn:active {
+  transform: scale(0.97);
+}
+
+.tb-btn.active {
+  background: rgba(59, 130, 246, 0.32);
+  border-color: rgba(96, 165, 250, 0.7);
+  color: #ffffff;
+}
+
+.tb-btn.accent-red.active {
+  background: rgba(255, 59, 92, 0.35);
+  border-color: rgba(255, 100, 125, 0.9);
+  color: #fff;
+}
+
+.tb-btn.primary {
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  border-color: rgba(147, 197, 253, 0.6);
+  color: #fff;
+  font-weight: 600;
+}
+
+.tb-btn.primary:hover {
+  background: linear-gradient(135deg, #1d4ed8, #2563eb);
+}
+
+/* 赤ペンサブツールバー */
+#annotation-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  background: rgba(34, 14, 22, 0.9);
+  border: 1px solid rgba(255, 78, 108, 0.45);
+  border-radius: 9px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+.ab-btn.active {
+  background: rgba(255, 59, 92, 0.38);
+  border-color: rgba(255, 120, 145, 0.85);
+}
+
+.ab-btn[data-tool='blue'].active {
+  background: rgba(43, 156, 255, 0.38);
+  border-color: rgba(125, 200, 255, 0.85);
+}
+
+.ab-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.ab-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0 2px;
+}
+
+/* テキストスタンプ入力 */
+#text-stamp-popup {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  background: rgba(16, 20, 28, 0.94);
+  border: 1px solid rgba(255, 120, 145, 0.65);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+#text-stamp-input {
+  width: 210px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  outline: none;
+  user-select: text;
+}
+
+/* 空間診断HUD */
+#spatial-hud {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 15;
+  width: 290px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  backdrop-filter: blur(10px);
+  font-size: 11px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+
+.hud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-weight: 600;
+  color: #cbd5e1;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hud-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.hud-body {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hud-body.collapsed {
+  display: none;
+}
+
+.hud-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.hud-label {
+  color: var(--text-dim);
+}
+
+.hud-value {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color: var(--text-main);
+  text-align: right;
+}
+
+.hud-value.ok {
+  color: var(--ok);
+}
+
+.hud-value.warn {
+  color: var(--warn);
+}
+
+.hud-value.err {
+  color: var(--err);
+}
+
+.hud-list {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 96px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hud-list li {
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(251, 113, 133, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #fecdd3;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 10px;
+}
+
+/* ドロップオーバーレイ */
+#drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(10, 14, 22, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.drop-box {
+  padding: 28px 40px;
+  border: 2px dashed #60a5fa;
+  border-radius: 14px;
+  background: rgba(30, 58, 138, 0.25);
+  color: #eff6ff;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* トースト */
+#toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* lil-gui の位置調整 */
+.lil-gui.root {
+  top: 62px !important;
+  right: 12px !important;
+  z-index: 16 !important;
+  --background-color: rgba(18, 22, 30, 0.84);
+  --widget-color: rgba(255, 255, 255, 0.1);
+  --hover-color: rgba(255, 255, 255, 0.18);
+  --focus-color: rgba(59, 130, 246, 0.4);
+  --number-color: #93c5fd;
+  --string-color: #fde68a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  backdrop-filter: blur(10px);
+}
+
+.hidden {
+  display: none !important;
+}

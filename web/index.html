@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI 3Dモデラー &amp; 赤ペン添削スタジオ</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- ビューポート全体 -->
+      <div id="viewport-root">
+        <div id="ref-layer-bg" class="ref-layer hidden" aria-hidden="true"></div>
+        <canvas id="gl-canvas"></canvas>
+        <div id="ref-layer-fg" class="ref-layer hidden" aria-hidden="true"></div>
+        <div id="pane-overlay" aria-hidden="true"></div>
+        <canvas id="annotation-canvas"></canvas>
+      </div>
+
+      <!-- 上部ドック（ツールバー＆赤ペンバーを縦積みして重なりを防止） -->
+      <div id="top-dock">
+        <header id="toolbar">
+          <div class="toolbar-brand">AI Modeler</div>
+
+          <div class="toolbar-group" role="group" aria-label="ビュー切替">
+            <button data-view="single" class="tb-btn active">Single</button>
+            <button data-view="quad" class="tb-btn">Quad</button>
+            <button data-view="sheet" class="tb-btn">Sheet</button>
+          </div>
+
+          <div class="toolbar-group" role="group" aria-label="シェーディング切替">
+            <button data-shading="pbr" class="tb-btn active">PBR</button>
+            <button data-shading="toon" class="tb-btn">Toon</button>
+          </div>
+
+          <div class="toolbar-group" role="group" aria-label="表示補助">
+            <button id="btn-fit" class="tb-btn" title="モデル全体へカメラを合わせる">Fit</button>
+            <button id="btn-ref-upload" class="tb-btn" title="参照画像を読み込む">参照画像</button>
+            <input id="ref-file-input" type="file" accept="image/*" hidden />
+          </div>
+
+          <div class="toolbar-group" role="group" aria-label="添削・出力">
+            <button id="btn-annot-toggle" class="tb-btn accent-red" title="赤ペン添削モードのON/OFF">赤ペン</button>
+            <button id="btn-export-png" class="tb-btn" title="赤ペン入り画像をPNG保存">PNG</button>
+            <button id="btn-copy-png" class="tb-btn" title="赤ペン入り画像をクリップボードへコピー">コピー</button>
+            <button id="btn-export-glb" class="tb-btn primary" title="exports/model.glb へ直接保存（Blender Live Watch連携）">Export .GLB</button>
+          </div>
+        </header>
+
+        <!-- 赤ペン用サブツールバー -->
+        <div id="annotation-bar" class="hidden" role="toolbar" aria-label="赤ペンツール">
+          <button data-tool="red" class="ab-btn active">赤ペン</button>
+          <button data-tool="blue" class="ab-btn">青ペン</button>
+          <button data-tool="text" class="ab-btn">テキスト</button>
+          <span class="ab-sep"></span>
+          <button data-width="2" class="ab-btn">細</button>
+          <button data-width="4" class="ab-btn active">中</button>
+          <button data-width="8" class="ab-btn">太</button>
+          <span class="ab-sep"></span>
+          <button id="btn-annot-undo" class="ab-btn">戻す</button>
+          <button id="btn-annot-clear" class="ab-btn danger">全消去</button>
+        </div>
+      </div>
+
+      <!-- テキストスタンプ入力ポップアップ -->
+      <div id="text-stamp-popup" class="hidden">
+        <input id="text-stamp-input" type="text" placeholder="添削メモを入力 (Enterで配置)" maxlength="60" />
+        <button id="text-stamp-ok" class="ab-btn active">配置</button>
+        <button id="text-stamp-cancel" class="ab-btn">取消</button>
+      </div>
+
+      <!-- 空間診断HUD（左下） -->
+      <aside id="spatial-hud" aria-label="空間診断HUD">
+        <div class="hud-header">
+          <span>空間診断 (Y-up / 1.0 = 1m)</span>
+          <button id="btn-hud-toggle" class="hud-toggle" title="折りたたみ">−</button>
+        </div>
+        <div id="hud-body" class="hud-body">
+          <div class="hud-row">
+            <span class="hud-label">寸法 W×H×D</span>
+            <span id="hud-dims" class="hud-value">--</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">接地ズレ minY</span>
+            <span id="hud-ground" class="hud-value">--</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">グループ別接地</span>
+            <span id="hud-group-ground" class="hud-value">--</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">メッシュ数</span>
+            <span id="hud-count" class="hud-value">--</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">干渉ペア</span>
+            <span id="hud-overlap-count" class="hud-value">--</span>
+          </div>
+          <ul id="hud-overlap-list" class="hud-list"></ul>
+        </div>
+      </aside>
+
+      <!-- ドラッグ＆ドロップ案内 -->
+      <div id="drop-overlay" class="hidden">
+        <div class="drop-box">参照画像をドロップしてオニオンスキン表示</div>
+      </div>
+
+      <!-- トースト通知 -->
+      <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
