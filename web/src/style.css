@@ -318,6 +318,34 @@ body,
   color: #ffffff;
 }
 
+.cb-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.cb-preset-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.cb-btn.cb-preset-btn {
+  border-color: rgba(52, 211, 153, 0.32);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.cb-btn.cb-preset-btn:hover {
+  background: rgba(16, 185, 129, 0.24);
+}
+
+.cb-btn.cb-preset-btn.active {
+  background: rgba(16, 185, 129, 0.38);
+  border-color: rgba(52, 211, 153, 0.88);
+  color: #ffffff;
+}
+
 .cb-select {
   appearance: auto;
   border: 1px solid rgba(255, 255, 255, 0.16);

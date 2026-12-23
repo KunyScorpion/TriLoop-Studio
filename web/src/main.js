@@ -135,6 +135,46 @@ function syncSceneUI() {
   }
 }
 
+const RESERVED_URL_PARAMS = new Set([
+  'scene',
+  'view',
+  'shading',
+  'angle',
+  'projection',
+  'focus',
+  'ref',
+  'refOpacity',
+  'refScale',
+  'refFlipX',
+  'refPane',
+  'grid',
+  'bbox',
+  'colorId',
+  'wireframe',
+]);
+
+const STANDARD_COMPARE_ANGLES = new Set([
+  'front',
+  'side',
+  'left',
+  'back',
+  'top',
+  '3/4',
+  '+z',
+  'right',
+  '+x',
+  'side_left',
+  '-x',
+  '-z',
+  'plan',
+  '+y',
+  '34',
+  'three_quarter',
+  'three-quarter',
+  'quarter',
+  'persp',
+]);
+
 function updateUrlSceneParam(sceneId, { clearSceneSpecific = true } = {}) {
   try {
     const url = new URL(window.location.href);
@@ -142,10 +182,33 @@ function updateUrlSceneParam(sceneId, { clearSceneSpecific = true } = {}) {
     if (clearSceneSpecific) {
       url.searchParams.delete('ref');
       url.searchParams.delete('focus');
+      const curAngle = url.searchParams.get('angle');
+      if (curAngle && !STANDARD_COMPARE_ANGLES.has(curAngle.trim().toLowerCase())) {
+        const available = viewport.listCameraPresets().map((p) => p.key.toLowerCase());
+        if (!available.includes(curAngle.trim().toLowerCase())) {
+          url.searchParams.delete('angle');
+        }
+      }
     }
     window.history.replaceState({}, '', url.toString());
   } catch {
     // 履歴API非対応環境では無視
+  }
+}
+
+function applyUrlModelParams(paramsObj, targetParams) {
+  for (const [key, val] of paramsObj.entries()) {
+    if (RESERVED_URL_PARAMS.has(key)) continue;
+    if (!Object.prototype.hasOwnProperty.call(targetParams, key)) continue;
+    const cur = targetParams[key];
+    if (typeof cur === 'boolean') {
+      targetParams[key] = parseBoolParam(val, cur);
+    } else if (typeof cur === 'number') {
+      const n = Number(val);
+      if (Number.isFinite(n)) targetParams[key] = n;
+    } else if (typeof cur === 'string') {
+      targetParams[key] = val;
+    }
   }
 }
 
@@ -253,6 +316,33 @@ function populateCompareFocusSelect() {
   }
 }
 
+function populateComparePresetUI() {
+  const sep = document.getElementById('compare-preset-sep');
+  const group = document.getElementById('compare-preset-group');
+  if (!group) return;
+
+  const presets = viewport.listCameraPresets();
+  group.innerHTML = '';
+
+  const hasPresets = presets.length > 0;
+  sep?.classList.toggle('hidden', !hasPresets);
+  group.classList.toggle('hidden', !hasPresets);
+
+  for (const p of presets) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cb-btn cb-preset-btn';
+    btn.dataset.compareAngle = p.key;
+    btn.dataset.comparePreset = p.key;
+    btn.textContent = p.label;
+    btn.title = `室内カメラプリセット: ${p.key} (FOV ${Math.round(p.fov)}°)`;
+    btn.addEventListener('click', () => {
+      applyCompareSettings({ angle: p.key });
+    });
+    group.appendChild(btn);
+  }
+}
+
 function rebuildModel({ fit = false } = {}) {
   if (currentModelRoot) {
     clearMaterialCachesForModel(currentModelRoot);
@@ -276,6 +366,7 @@ function rebuildModel({ fit = false } = {}) {
   if (fit) {
     viewport.fitCamera(currentModelRoot, resolvedFocus);
   } else {
+    viewport.updateModelBounds(currentModelRoot);
     viewport.setFocusTarget(resolvedFocus);
   }
 
@@ -358,6 +449,7 @@ if (!currentSceneEntry) {
 currentSceneId = currentSceneEntry.id;
 currentModelModule = currentSceneEntry.module;
 modelParams = { ...(currentModelModule.defaultParams || {}) };
+applyUrlModelParams(urlParams, modelParams);
 
 const initView = urlParams.get('view') || 'single';
 const initShading = urlParams.get('shading') || 'pbr';
@@ -365,6 +457,10 @@ const initAngle = urlParams.get('angle') || 'front';
 const initProjection = urlParams.get('projection') || 'auto';
 const initRefOpacityParam = urlParams.get('refOpacity');
 lastFocusName = urlParams.get('focus') || null;
+
+// シーン固有カメラプリセットは initAngle 反映前に必ず登録する
+viewport.setCameraPresets(currentModelModule.cameraPresets, { preserveSelection: false });
+populateComparePresetUI();
 
 debugManager.shading = initShading === 'toon' ? 'toon' : 'pbr';
 debugManager.flags = {
@@ -416,6 +512,10 @@ function syncCompareUI() {
   });
   document.querySelectorAll('[data-compare-proj]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.compareProj === cState.projection);
+    btn.disabled = Boolean(cState.isPreset);
+    btn.title = cState.isPreset
+      ? '室内カメラプリセット使用中はプリセット固有の透視投影（FOV）を適用します'
+      : '';
   });
 
   const refSel = document.getElementById('compare-ref-select');
@@ -778,8 +878,9 @@ async function loadReferenceByName(refName, opts = {}) {
 }
 
 async function applyCompareSettings(opts = {}) {
-  if (opts.angle !== undefined) {
-    viewport.setCompareOptions({ angle: opts.angle });
+  const nextAngle = opts.preset !== undefined ? opts.preset : opts.angle;
+  if (nextAngle !== undefined) {
+    viewport.setCompareOptions({ angle: nextAngle });
   }
   if (opts.projection !== undefined) {
     viewport.setCompareOptions({ projection: opts.projection });
@@ -820,6 +921,9 @@ async function applyCompareSettings(opts = {}) {
     angle: cState.angle,
     projection: cState.projection,
     effectiveProjection: cState.effectiveProjection,
+    isPreset: cState.isPreset,
+    preset: cState.preset,
+    availablePresets: cState.availablePresets,
     focusRequested: lastFocusName,
     focusResolved: viewport.focusTarget ? viewport.focusTarget.name : null,
   };
@@ -888,23 +992,30 @@ if (initRef) {
 }
 
 let paramsFolder = null;
+let paramsControllers = [];
 function rebuildParamsGUI() {
   if (paramsFolder) {
     paramsFolder.destroy();
   }
+  paramsControllers = [];
   paramsFolder = gui.addFolder('モデルパラメータ');
   for (const [key, val] of Object.entries(modelParams)) {
+    let ctrl = null;
     if (typeof val === 'number') {
       const abs = Math.max(Math.abs(val), 0.2);
-      paramsFolder
+      ctrl = paramsFolder
         .add(modelParams, key, Number((val - abs * 0.6).toFixed(3)), Number((val + abs * 0.6).toFixed(3)), 0.01)
         .onChange(() => rebuildModel({ fit: false }));
     } else if (typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val)) {
-      paramsFolder.addColor(modelParams, key).onChange(() => rebuildModel({ fit: false }));
+      ctrl = paramsFolder.addColor(modelParams, key).onChange(() => rebuildModel({ fit: false }));
     } else if (typeof val === 'boolean') {
-      paramsFolder.add(modelParams, key).onChange(() => rebuildModel({ fit: false }));
+      ctrl = paramsFolder.add(modelParams, key).onChange(() => rebuildModel({ fit: false }));
     }
+    if (ctrl) paramsControllers.push(ctrl);
   }
+}
+function syncParamsGUI() {
+  paramsControllers.forEach((c) => c.updateDisplay());
 }
 rebuildParamsGUI();
 
@@ -933,6 +1044,14 @@ async function setScene(sceneId, opts = {}) {
         ? null
         : String(opts.focus).trim()
       : null;
+
+  // 新シーンのカメラプリセットを登録し、前シーンの固有プリセット残留を防止
+  viewport.setCameraPresets(currentModelModule.cameraPresets, { preserveSelection: false });
+  populateComparePresetUI();
+  const requestedAngle = opts.preset !== undefined ? opts.preset : opts.angle;
+  if (requestedAngle !== undefined) {
+    viewport.setCompareOptions({ angle: requestedAngle });
+  }
 
   updateUrlSceneParam(currentSceneId, {
     clearSceneSpecific: !opts.preserveUrlParams,
@@ -1011,8 +1130,29 @@ window.__MODELER__ = {
   listRefs() {
     return fetchRefList();
   },
+  listCameraPresets() {
+    return viewport.listCameraPresets();
+  },
   listFocusTargets() {
     return collectFocusTargetNames();
+  },
+  setParams(partial = {}) {
+    if (partial && typeof partial === 'object') {
+      let changed = false;
+      for (const [key, val] of Object.entries(partial)) {
+        if (!Object.prototype.hasOwnProperty.call(modelParams, key)) continue;
+        if (modelParams[key] !== val) {
+          modelParams[key] = val;
+          changed = true;
+        }
+      }
+      if (changed) {
+        rebuildModel({ fit: false });
+        syncParamsGUI();
+        viewport.render();
+      }
+    }
+    return { ...modelParams };
   },
   waitUntilReady() {
     return initialReadyPromise;
@@ -1037,6 +1177,9 @@ window.__MODELER__ = {
         angle: cState.angle,
         projection: cState.projection,
         effectiveProjection: cState.effectiveProjection,
+        isPreset: cState.isPreset,
+        preset: cState.preset,
+        availablePresets: cState.availablePresets,
         refLabel: cState.refLabel,
         focusRequested: lastFocusName,
         focusResolved: viewport.focusTarget ? viewport.focusTarget.name : null,
@@ -1102,10 +1245,15 @@ if (import.meta.hot) {
     } else {
       modelParams = nextDefaults;
     }
+    // 同一シーンなら選択中のカメラプリセット（最新定義へ更新）・パラメータ・参照画像を維持
+    viewport.setCameraPresets(currentModelModule.cameraPresets, { preserveSelection: sameScene });
+    populateComparePresetUI();
     populateSceneSelect();
     rebuildModel({ fit: !sameScene });
     rebuildParamsGUI();
     syncSceneUI();
+    syncCompareUI();
+    viewport.render();
     showToast(`シーン「${currentSceneEntry.name}」をホットリロードしました（状態保持）`);
   });
 }

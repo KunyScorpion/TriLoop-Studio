@@ -5,10 +5,11 @@ const THREE_QUARTER_AZ_RAD = THREE.MathUtils.degToRad(35);
 const THREE_QUARTER_EL_RAD = THREE.MathUtils.degToRad(8);
 
 const COMPARE_ANGLES = {
-  front: { label: 'FRONT (+Z)', dir: [0, 0, 1] },
-  side: { label: 'SIDE (+X)', dir: [1, 0, 0] },
-  left: { label: 'LEFT (-X)', dir: [-1, 0, 0] },
-  back: { label: 'BACK (-Z)', dir: [0, 0, -1] },
+  front: { label: 'FRONT (+Z)', dir: [0, 0, 1], up: [0, 1, 0] },
+  side: { label: 'SIDE (+X)', dir: [1, 0, 0], up: [0, 1, 0] },
+  left: { label: 'LEFT (-X)', dir: [-1, 0, 0], up: [0, 1, 0] },
+  back: { label: 'BACK (-Z)', dir: [0, 0, -1], up: [0, 1, 0] },
+  top: { label: 'TOP (+Y)', dir: [0, 1, 0], up: [0, 0, -1] },
   '3/4': {
     label: '3/4',
     dir: [
@@ -16,17 +17,95 @@ const COMPARE_ANGLES = {
       Math.sin(THREE_QUARTER_EL_RAD),
       Math.cos(THREE_QUARTER_AZ_RAD) * Math.cos(THREE_QUARTER_EL_RAD),
     ],
+    up: [0, 1, 0],
   },
 };
 
-function normalizeCompareAngle(raw) {
-  const key = String(raw || '').trim().toLowerCase();
-  if (key === 'front' || key === '+z') return 'front';
-  if (key === 'side' || key === 'right' || key === '+x') return 'side';
-  if (key === 'left' || key === 'side_left' || key === '-x') return 'left';
-  if (key === 'back' || key === '-z') return 'back';
+function toVec3Array(val, fallback = null) {
+  if (Array.isArray(val) && val.length >= 3) {
+    const x = Number(val[0]);
+    const y = Number(val[1]);
+    const z = Number(val[2]);
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      return [x, y, z];
+    }
+  } else if (val && typeof val === 'object') {
+    const x = Number(val.x);
+    const y = Number(val.y);
+    const z = Number(val.z);
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      return [x, y, z];
+    }
+  }
+  return fallback ? [...fallback] : null;
+}
+
+function normalizeCameraPresets(rawPresets, defaultFov = 38) {
+  if (!rawPresets || typeof rawPresets !== 'object' || Array.isArray(rawPresets)) {
+    return {};
+  }
+  const normalized = {};
+  for (const [rawKey, def] of Object.entries(rawPresets)) {
+    const key = String(rawKey || '').trim();
+    if (!key || !def || typeof def !== 'object' || Array.isArray(def)) continue;
+    const pos = toVec3Array(def.pos, null);
+    const target = toVec3Array(def.target, null);
+    if (!pos || !target) continue;
+
+    const rawFov = Number(def.fov);
+    const fov = Number.isFinite(rawFov) && rawFov > 0
+      ? THREE.MathUtils.clamp(rawFov, 10, 140)
+      : defaultFov;
+
+    let up = toVec3Array(def.up, [0, 1, 0]);
+    const upLenSq = up[0] * up[0] + up[1] * up[1] + up[2] * up[2];
+    if (upLenSq < 1e-8) {
+      up = [0, 1, 0];
+    }
+
+    const rawNear = Number(def.near);
+    const near = def.near !== undefined && def.near !== null && Number.isFinite(rawNear) && rawNear > 0
+      ? rawNear
+      : null;
+    const rawFar = Number(def.far);
+    const far = def.far !== undefined && def.far !== null && Number.isFinite(rawFar) && rawFar > 0
+      ? rawFar
+      : null;
+
+    const label = typeof def.label === 'string' && def.label.trim()
+      ? def.label.trim()
+      : key.toUpperCase();
+
+    normalized[key] = { key, label, pos, target, fov, up, near, far };
+  }
+  return normalized;
+}
+
+function normalizeCompareAngle(raw, cameraPresets = {}) {
+  const trimmed = String(raw || '').trim();
+  const key = trimmed.toLowerCase();
+
+  // 1. 標準正規キー一致
+  if (Object.prototype.hasOwnProperty.call(COMPARE_ANGLES, key)) {
+    return key;
+  }
+
+  // 2. シーン固有カメラプリセットキー一致（完全一致 → 大文字小文字無視）
+  if (cameraPresets && typeof cameraPresets === 'object') {
+    if (Object.prototype.hasOwnProperty.call(cameraPresets, trimmed)) {
+      return trimmed;
+    }
+    const presetKey = Object.keys(cameraPresets).find((k) => k.toLowerCase() === key);
+    if (presetKey) return presetKey;
+  }
+
+  // 3. 標準エイリアス一致
+  if (key === '+z') return 'front';
+  if (key === 'right' || key === '+x') return 'side';
+  if (key === 'side_left' || key === '-x') return 'left';
+  if (key === '-z') return 'back';
+  if (key === 'plan' || key === '+y') return 'top';
   if (
-    key === '3/4' ||
     key === '34' ||
     key === 'three_quarter' ||
     key === 'three-quarter' ||
@@ -35,6 +114,8 @@ function normalizeCompareAngle(raw) {
   ) {
     return '3/4';
   }
+
+  // 4. フォールバック
   return 'front';
 }
 
@@ -82,10 +163,13 @@ export class ViewportManager {
     this.controls.target.set(0, 0.45, 0);
     this.controls.update();
 
-    // 補助カメラ（直交 / ターンテーブル透視 / 比較用望遠透視）
+    this.cameraPresets = {};
+
+    // 補助カメラ（直交 / ターンテーブル透視 / 比較用望遠透視 / 室内プリセット透視）
     this.orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.02, 200);
     this.sheetPerspCamera = new THREE.PerspectiveCamera(this.fov, 1, 0.02, 200);
     this.compareTeleCamera = new THREE.PerspectiveCamera(22, 1, 0.02, 200);
+    this.comparePresetCamera = new THREE.PerspectiveCamera(this.fov, 1, 0.03, 200);
 
     this.panesCache = [];
     this.lastWidth = 0;
@@ -108,7 +192,33 @@ export class ViewportManager {
     return this.mode;
   }
 
+  setCameraPresets(rawPresets, { preserveSelection = true } = {}) {
+    this.cameraPresets = normalizeCameraPresets(rawPresets, this.fov);
+    if (!preserveSelection) {
+      if (!Object.prototype.hasOwnProperty.call(COMPARE_ANGLES, this.compareState.angle)) {
+        this.compareState.angle = 'front';
+      }
+    } else {
+      this.compareState.angle = normalizeCompareAngle(this.compareState.angle, this.cameraPresets);
+    }
+    this.rebuildOverlay();
+  }
+
+  listCameraPresets() {
+    return Object.values(this.cameraPresets).map((p) => ({
+      ...p,
+      pos: [...p.pos],
+      target: [...p.target],
+      up: [...p.up],
+    }));
+  }
+
+  getActiveComparePreset() {
+    return this.cameraPresets[this.compareState.angle] || null;
+  }
+
   getEffectiveCompareProjection() {
+    if (this.getActiveComparePreset()) return 'preset';
     if (this.compareState.projection === 'ortho') return 'ortho';
     if (this.compareState.projection === 'tele') return 'tele';
     return this.compareState.angle === '3/4' ? 'tele' : 'ortho';
@@ -116,7 +226,7 @@ export class ViewportManager {
 
   setCompareOptions({ angle, projection, refLabel } = {}) {
     if (angle !== undefined) {
-      this.compareState.angle = normalizeCompareAngle(angle);
+      this.compareState.angle = normalizeCompareAngle(angle, this.cameraPresets);
     }
     if (projection !== undefined) {
       this.compareState.projection = normalizeCompareProjection(projection);
@@ -128,9 +238,13 @@ export class ViewportManager {
   }
 
   getCompareState() {
+    const activePreset = this.getActiveComparePreset();
     return {
       ...this.compareState,
       effectiveProjection: this.getEffectiveCompareProjection(),
+      isPreset: Boolean(activePreset),
+      preset: activePreset ? activePreset.key : null,
+      availablePresets: Object.keys(this.cameraPresets),
     };
   }
 
@@ -146,6 +260,7 @@ export class ViewportManager {
     if (this.mode === 'compare') {
       const hw = Math.floor(width / 2);
       const rw = width - hw;
+      const activePreset = this.getActiveComparePreset();
       const angleDef = COMPARE_ANGLES[this.compareState.angle] || COMPARE_ANGLES.front;
       const effProj = this.getEffectiveCompareProjection();
       const projTag = effProj === 'ortho' ? 'ORTHO' : 'TELE';
@@ -153,12 +268,15 @@ export class ViewportManager {
       const refLabel = this.compareState.refLabel
         ? `REF: ${this.compareState.refLabel}`
         : 'REF (未選択)';
+      const rightLabel = activePreset
+        ? `3D: ${activePreset.label} [FOV ${Math.round(activePreset.fov)}°]`
+        : `3D: ${angleDef.label} [${projTag}]${focusTag}`;
 
       return [
         { id: 'compare_ref', label: refLabel, x: 0, y: 0, w: hw, h: height, type: 'ref_only' },
         {
           id: 'compare_3d',
-          label: `3D: ${angleDef.label} [${projTag}]${focusTag}`,
+          label: rightLabel,
           x: hw,
           y: 0,
           w: rw,
@@ -241,18 +359,24 @@ export class ViewportManager {
   }
 
   /**
+   * カメラやプリセット選択を変更せずモデルのバウンディングボックスのみを更新する
+   */
+  updateModelBounds(modelRoot) {
+    if (!modelRoot) return;
+    modelRoot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(modelRoot);
+    if (!box.isEmpty()) {
+      this.lastBounds.copy(box);
+      box.getCenter(this.lastCenter);
+      box.getSize(this.lastSize);
+    }
+  }
+
+  /**
    * モデルのBBoxから全ビューを最適フレーミングする
    */
   fitCamera(modelRoot, focusObject = null) {
-    if (modelRoot) {
-      modelRoot.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(modelRoot);
-      if (!box.isEmpty()) {
-        this.lastBounds.copy(box);
-        box.getCenter(this.lastCenter);
-        box.getSize(this.lastSize);
-      }
-    }
+    this.updateModelBounds(modelRoot);
 
     if (focusObject !== undefined) {
       this.focusTarget = focusObject;
@@ -324,94 +448,111 @@ export class ViewportManager {
         this.perspCamera.updateProjectionMatrix();
         renderer.render(this.scene, this.perspCamera);
       } else if (p.type === 'compare_3d') {
-        const angleDef = COMPARE_ANGLES[this.compareState.angle] || COMPARE_ANGLES.front;
-        const effProj = this.getEffectiveCompareProjection();
-
-        let targetBox = this.lastBounds;
-        if (this.focusTarget) {
-          this.focusTarget.updateMatrixWorld(true);
-          const fBox = new THREE.Box3().setFromObject(this.focusTarget);
-          if (!fBox.isEmpty()) {
-            targetBox = fBox;
-          }
-        }
-
-        const targetCenter = new THREE.Vector3();
-        targetBox.getCenter(targetCenter);
-
-        const viewDir = new THREE.Vector3(angleDef.dir[0], angleDef.dir[1], angleDef.dir[2]).normalize();
-        const worldUp = new THREE.Vector3(0, 1, 0);
-        const right = new THREE.Vector3().crossVectors(worldUp, viewDir);
-        if (right.lengthSq() < 1e-6) {
-          right.set(1, 0, 0);
+        const activePreset = this.getActiveComparePreset();
+        if (activePreset) {
+          const cam = this.comparePresetCamera;
+          cam.fov = activePreset.fov;
+          cam.aspect = aspect;
+          cam.up.set(activePreset.up[0], activePreset.up[1], activePreset.up[2]).normalize();
+          cam.position.set(activePreset.pos[0], activePreset.pos[1], activePreset.pos[2]);
+          const modelMaxDim = Math.max(size.x, size.y, size.z, 0.35);
+          cam.near = activePreset.near ?? 0.03;
+          cam.far = activePreset.far ?? Math.max(100, modelMaxDim * 20);
+          cam.lookAt(activePreset.target[0], activePreset.target[1], activePreset.target[2]);
+          cam.updateProjectionMatrix();
+          renderer.render(this.scene, cam);
         } else {
-          right.normalize();
-        }
-        const camUp = new THREE.Vector3().crossVectors(viewDir, right).normalize();
+          const angleDef = COMPARE_ANGLES[this.compareState.angle] || COMPARE_ANGLES.front;
+          const effProj = this.getEffectiveCompareProjection();
 
-        // BBox の 8 頂点をカメラ基底に射影して、斜め 3/4 でも確実に見切れない範囲を算出
-        const min = targetBox.min;
-        const max = targetBox.max;
-        let halfWBox = 0;
-        let halfHBox = 0;
-        let halfDBox = 0;
-        const corner = new THREE.Vector3();
-        for (const cx of [min.x, max.x]) {
-          for (const cy of [min.y, max.y]) {
-            for (const cz of [min.z, max.z]) {
-              corner.set(cx - targetCenter.x, cy - targetCenter.y, cz - targetCenter.z);
-              halfWBox = Math.max(halfWBox, Math.abs(corner.dot(right)));
-              halfHBox = Math.max(halfHBox, Math.abs(corner.dot(camUp)));
-              halfDBox = Math.max(halfDBox, Math.abs(corner.dot(viewDir)));
+          let targetBox = this.lastBounds;
+          if (this.focusTarget) {
+            this.focusTarget.updateMatrixWorld(true);
+            const fBox = new THREE.Box3().setFromObject(this.focusTarget);
+            if (!fBox.isEmpty()) {
+              targetBox = fBox;
             }
           }
-        }
 
-        const margin = 1.28;
-        const modelMaxDim = Math.max(size.x, size.y, size.z, 0.35);
+          const targetCenter = new THREE.Vector3();
+          targetBox.getCenter(targetCenter);
 
-        if (effProj === 'ortho') {
-          const cam = this.orthoCamera;
-          let halfH = Math.max(halfHBox, 0.04) * margin;
-          let halfW = halfH * aspect;
-          const minHalfW = Math.max(halfWBox, 0.04) * margin;
-          if (halfW < minHalfW) {
-            halfW = minHalfW;
-            halfH = halfW / aspect;
+          const viewDir = new THREE.Vector3(angleDef.dir[0], angleDef.dir[1], angleDef.dir[2]).normalize();
+          const preferredUp = Array.isArray(angleDef.up)
+            ? new THREE.Vector3(angleDef.up[0], angleDef.up[1], angleDef.up[2]).normalize()
+            : new THREE.Vector3(0, 1, 0);
+          const right = new THREE.Vector3().crossVectors(preferredUp, viewDir);
+          if (right.lengthSq() < 1e-6) {
+            right.set(1, 0, 0);
+          } else {
+            right.normalize();
           }
-          // 上部ドック分の視覚的余白を確保するため中心を少し下げる
-          const shiftedCenter = targetCenter.clone().addScaledVector(camUp, halfH * 0.06);
-          // 手前の他パーツが near クリップで切れないようモデル全体サイズ基準で距離確保
-          const orthoDist = Math.max(5, modelMaxDim * 4);
-          cam.left = -halfW;
-          cam.right = halfW;
-          cam.top = halfH;
-          cam.bottom = -halfH;
-          cam.near = 0.01;
-          cam.far = orthoDist * 4;
-          cam.up.copy(camUp);
-          cam.position.copy(shiftedCenter).addScaledVector(viewDir, orthoDist);
-          cam.lookAt(shiftedCenter);
-          cam.updateProjectionMatrix();
-          renderer.render(this.scene, cam);
-        } else {
-          const cam = this.compareTeleCamera;
-          cam.aspect = aspect;
-          const fovV = THREE.MathUtils.degToRad(cam.fov);
-          const tanV = Math.tan(fovV * 0.5);
-          const tanH = tanV * aspect;
-          const distV = (Math.max(halfHBox, 0.04) * margin) / tanV;
-          const distH = (Math.max(halfWBox, 0.04) * margin) / tanH;
-          const fitDist = Math.max(distV, distH) + halfDBox;
-          const shiftedCenter = targetCenter.clone().addScaledVector(camUp, Math.max(halfHBox, 0.04) * 0.07);
+          const camUp = new THREE.Vector3().crossVectors(viewDir, right).normalize();
 
-          cam.up.copy(camUp);
-          cam.position.copy(shiftedCenter).addScaledVector(viewDir, fitDist);
-          cam.lookAt(shiftedCenter);
-          cam.near = Math.max(0.01, fitDist - modelMaxDim * 2);
-          cam.far = Math.max(50, fitDist + modelMaxDim * 6);
-          cam.updateProjectionMatrix();
-          renderer.render(this.scene, cam);
+          // BBox の 8 頂点をカメラ基底に射影して、斜め 3/4 でも確実に見切れない範囲を算出
+          const min = targetBox.min;
+          const max = targetBox.max;
+          let halfWBox = 0;
+          let halfHBox = 0;
+          let halfDBox = 0;
+          const corner = new THREE.Vector3();
+          for (const cx of [min.x, max.x]) {
+            for (const cy of [min.y, max.y]) {
+              for (const cz of [min.z, max.z]) {
+                corner.set(cx - targetCenter.x, cy - targetCenter.y, cz - targetCenter.z);
+                halfWBox = Math.max(halfWBox, Math.abs(corner.dot(right)));
+                halfHBox = Math.max(halfHBox, Math.abs(corner.dot(camUp)));
+                halfDBox = Math.max(halfDBox, Math.abs(corner.dot(viewDir)));
+              }
+            }
+          }
+
+          const margin = 1.28;
+          const modelMaxDim = Math.max(size.x, size.y, size.z, 0.35);
+
+          if (effProj === 'ortho') {
+            const cam = this.orthoCamera;
+            let halfH = Math.max(halfHBox, 0.04) * margin;
+            let halfW = halfH * aspect;
+            const minHalfW = Math.max(halfWBox, 0.04) * margin;
+            if (halfW < minHalfW) {
+              halfW = minHalfW;
+              halfH = halfW / aspect;
+            }
+            // 上部ドック分の視覚的余白を確保するため中心を少し下げる
+            const shiftedCenter = targetCenter.clone().addScaledVector(camUp, halfH * 0.06);
+            // 手前の他パーツが near クリップで切れないようモデル全体サイズ基準で距離確保
+            const orthoDist = Math.max(5, modelMaxDim * 4);
+            cam.left = -halfW;
+            cam.right = halfW;
+            cam.top = halfH;
+            cam.bottom = -halfH;
+            cam.near = 0.01;
+            cam.far = orthoDist * 4;
+            cam.up.copy(camUp);
+            cam.position.copy(shiftedCenter).addScaledVector(viewDir, orthoDist);
+            cam.lookAt(shiftedCenter);
+            cam.updateProjectionMatrix();
+            renderer.render(this.scene, cam);
+          } else {
+            const cam = this.compareTeleCamera;
+            cam.aspect = aspect;
+            const fovV = THREE.MathUtils.degToRad(cam.fov);
+            const tanV = Math.tan(fovV * 0.5);
+            const tanH = tanV * aspect;
+            const distV = (Math.max(halfHBox, 0.04) * margin) / tanV;
+            const distH = (Math.max(halfWBox, 0.04) * margin) / tanH;
+            const fitDist = Math.max(distV, distH) + halfDBox;
+            const shiftedCenter = targetCenter.clone().addScaledVector(camUp, Math.max(halfHBox, 0.04) * 0.07);
+
+            cam.up.copy(camUp);
+            cam.position.copy(shiftedCenter).addScaledVector(viewDir, fitDist);
+            cam.lookAt(shiftedCenter);
+            cam.near = Math.max(0.01, fitDist - modelMaxDim * 2);
+            cam.far = Math.max(50, fitDist + modelMaxDim * 6);
+            cam.updateProjectionMatrix();
+            renderer.render(this.scene, cam);
+          }
         }
       } else if (p.type === 'ortho') {
         const cam = this.orthoCamera;
