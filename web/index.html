@@ -22,6 +22,10 @@
         <header id="toolbar">
           <div class="toolbar-brand">AI Modeler</div>
 
+          <div class="toolbar-group" role="group" aria-label="シーン切替">
+            <select id="scene-select" class="tb-select" title="制作シーンを切替"></select>
+          </div>
+
           <div class="toolbar-group" role="group" aria-label="ビュー切替">
             <button data-view="single" class="tb-btn active">Single</button>
             <button data-view="quad" class="tb-btn">Quad</button>
@@ -44,7 +48,7 @@
             <button id="btn-annot-toggle" class="tb-btn accent-red" title="赤ペン添削モードのON/OFF">赤ペン</button>
             <button id="btn-export-png" class="tb-btn" title="赤ペン入り画像をPNG保存">PNG</button>
             <button id="btn-copy-png" class="tb-btn" title="赤ペン入り画像をクリップボードへコピー">コピー</button>
-            <button id="btn-export-glb" class="tb-btn primary" title="exports/model.glb へ直接保存（Blender Live Watch連携）">Export .GLB</button>
+            <button id="btn-export-glb" class="tb-btn primary" title="exports/<scene>/model.glb と exports/latest.glb へ直接保存（Blender Live Watch連携）">Export .GLB</button>
           </div>
         </header>
 

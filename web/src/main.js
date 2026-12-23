@@ -7,7 +7,7 @@ import { ViewportManager } from './viewport.js';
 import { DebugManager, clearMaterialCachesForModel, computeSpatialReport } from './debug.js';
 import { OverlayManager } from './overlay.js';
 import { exportModelToGLB } from './exporter.js';
-import * as initialModelModule from './model.js';
+import * as initialSceneRegistry from './scenes/registry.js';
 
 // ===== 基本セットアップ =====
 const glCanvas = document.getElementById('gl-canvas');
@@ -99,13 +99,55 @@ const overlayManager = new OverlayManager({
 });
 
 // ===== モデル構築・状態管理 =====
-let currentModelModule = initialModelModule;
-let modelParams = { ...(currentModelModule.defaultParams || {}) };
+let sceneRegistry = initialSceneRegistry;
+let currentSceneEntry = null;
+let currentSceneId = '';
+let currentModelModule = null;
+let modelParams = {};
 let currentModelRoot = null;
 let lastFocusName = null;
 let currentRefName = null;
 let gui = null;
 let initialReadyPromise = Promise.resolve();
+
+function populateSceneSelect() {
+  const sel = document.getElementById('scene-select');
+  if (!sel) return;
+  const scenes = sceneRegistry.listScenes();
+  sel.innerHTML = '';
+  for (const item of scenes) {
+    const opt = document.createElement('option');
+    opt.value = item.id;
+    opt.textContent = item.name;
+    sel.appendChild(opt);
+  }
+  syncSceneUI();
+}
+
+function syncSceneUI() {
+  const sel = document.getElementById('scene-select');
+  if (sel && currentSceneId) {
+    sel.value = currentSceneId;
+  }
+  const exportBtn = document.getElementById('btn-export-glb');
+  if (exportBtn && currentSceneId) {
+    exportBtn.title = `exports/${currentSceneId}/model.glb と exports/latest.glb へ直接保存（Blender Live Watch連携）`;
+  }
+}
+
+function updateUrlSceneParam(sceneId, { clearSceneSpecific = true } = {}) {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('scene', sceneId);
+    if (clearSceneSpecific) {
+      url.searchParams.delete('ref');
+      url.searchParams.delete('focus');
+    }
+    window.history.replaceState({}, '', url.toString());
+  } catch {
+    // 履歴API非対応環境では無視
+  }
+}
 
 function isAllFocusToken(name) {
   if (!name) return true;
@@ -298,6 +340,25 @@ function parseBoolParam(val, fallback) {
 }
 
 const urlParams = new URLSearchParams(window.location.search);
+const requestedScene = urlParams.get('scene');
+const resolvedSceneEntry = requestedScene
+  ? sceneRegistry.getScene(requestedScene)
+  : sceneRegistry.getScene(sceneRegistry.DEFAULT_SCENE_ID);
+if (resolvedSceneEntry) {
+  currentSceneEntry = resolvedSceneEntry;
+} else {
+  currentSceneEntry = sceneRegistry.getScene(sceneRegistry.DEFAULT_SCENE_ID);
+  if (requestedScene) {
+    showToast(`未知のシーンID「${requestedScene}」のため既定シーンへ切替ました`);
+  }
+}
+if (!currentSceneEntry) {
+  throw new Error('利用可能なシーンが web/src/scenes/ に見つかりません。');
+}
+currentSceneId = currentSceneEntry.id;
+currentModelModule = currentSceneEntry.module;
+modelParams = { ...(currentModelModule.defaultParams || {}) };
+
 const initView = urlParams.get('view') || 'single';
 const initShading = urlParams.get('shading') || 'pbr';
 const initAngle = urlParams.get('angle') || 'front';
@@ -320,7 +381,8 @@ if (initView === 'compare') {
 }
 viewport.setMode(initView);
 
-// 初期モデル構築
+// シーン一覧UIと初期モデル構築
+populateSceneSelect();
 rebuildModel({ fit: true });
 
 // ===== ツールバー UI 連携 =====
@@ -403,6 +465,10 @@ if (viewport.getMode() === 'compare') {
   setHudCollapsed(true);
 }
 
+document.getElementById('scene-select')?.addEventListener('change', (e) => {
+  setScene(e.target.value);
+});
+
 document.querySelectorAll('[data-view]').forEach((btn) => {
   btn.addEventListener('click', () => {
     applyViewMode(btn.dataset.view);
@@ -481,10 +547,13 @@ document.getElementById('btn-copy-png')?.addEventListener('click', () => {
 });
 document.getElementById('btn-export-glb')?.addEventListener('click', async () => {
   try {
-    const res = await exportModelToGLB(currentModelRoot, debugManager, 'model.glb');
+    const res = await exportModelToGLB(currentModelRoot, debugManager, 'model.glb', {
+      scene: currentSceneId,
+    });
     const kb = (res.bytes / 1024).toFixed(1);
     if (res.mode === 'local') {
-      showToast(`保存しました: ${res.relativePath} (${kb} KB)`);
+      const latestNote = res.latestRelativePath ? ' (+ latest.glb)' : '';
+      showToast(`保存しました: ${res.relativePath}${latestNote} (${kb} KB)`);
     } else {
       showToast(`.GLB をダウンロードしました: ${res.filename} (${kb} KB)`);
     }
@@ -541,7 +610,10 @@ const loadRefPreset = (url, opts) =>
 
 async function fetchRefList() {
   try {
-    const res = await fetch('/api/refs');
+    const query = new URLSearchParams();
+    if (currentSceneId) query.set('scene', currentSceneId);
+    const qs = query.toString();
+    const res = await fetch(qs ? `/api/refs?${qs}` : '/api/refs');
     const ct = res.headers.get('content-type') || '';
     if (res.ok && ct.includes('application/json')) {
       const data = await res.json();
@@ -594,7 +666,9 @@ async function resolveReferenceUrl(refName) {
 
   // Vite dev サーバーの 404 回避解決 API を優先利用
   try {
-    const res = await fetch(`/api/resolve-ref?name=${encodeURIComponent(raw)}`);
+    const query = new URLSearchParams({ name: raw });
+    if (currentSceneId) query.set('scene', currentSceneId);
+    const res = await fetch(`/api/resolve-ref?${query.toString()}`);
     const ct = res.headers.get('content-type') || '';
     if (res.ok && ct.includes('application/json')) {
       const data = await res.json();
@@ -615,15 +689,29 @@ async function resolveReferenceUrl(refName) {
     // 静的配信環境向けのフォールバックへ進む
   }
 
-  // 静的配信環境向けフォールバック（/refs/ 配下を探索）
+  // 静的配信環境向けフォールバック（/refs/<scene>/ を優先し、直下 /refs/ も探索）
   const hasExt = /\.(png|jpe?g|webp)$/i.test(raw);
-  const candidates = hasExt ? [raw] : ['.jpg', '.png', '.jpeg', '.webp'].map((ext) => `${raw}${ext}`);
-  return {
-    candidates: candidates.map((filename) => ({
+  const filenames = hasExt ? [raw] : ['.jpg', '.png', '.jpeg', '.webp'].map((ext) => `${raw}${ext}`);
+  const candidates = [];
+  if (currentSceneId) {
+    const encodedScene = encodeURIComponent(currentSceneId);
+    for (const filename of filenames) {
+      candidates.push({
+        url: `/refs/${encodedScene}/${encodeURIComponent(filename)}`,
+        label: filename,
+        name: filename.replace(/\.[^.]+$/, ''),
+      });
+    }
+  }
+  for (const filename of filenames) {
+    candidates.push({
       url: `/refs/${encodeURIComponent(filename)}`,
       label: filename,
       name: filename.replace(/\.[^.]+$/, ''),
-    })),
+    });
+  }
+  return {
+    candidates,
     direct: false,
     fallbackList: true,
   };
@@ -824,8 +912,71 @@ function syncDebugGUI() {
   debugControllers.forEach((c) => c.updateDisplay());
 }
 
+/**
+ * 制作シーンを切替え、パラメータ・フォーカス・参照画像一覧・URLクエリを同期する
+ */
+async function setScene(sceneId, opts = {}) {
+  const nextEntry = sceneRegistry.getScene(sceneId);
+  if (!nextEntry) {
+    const error = `未知のシーンIDです: ${sceneId}`;
+    showToast(error);
+    return { ok: false, error, scene: currentSceneId };
+  }
+
+  currentSceneEntry = nextEntry;
+  currentSceneId = nextEntry.id;
+  currentModelModule = nextEntry.module;
+  modelParams = { ...(currentModelModule.defaultParams || {}) };
+  lastFocusName =
+    opts.focus !== undefined
+      ? isAllFocusToken(opts.focus)
+        ? null
+        : String(opts.focus).trim()
+      : null;
+
+  updateUrlSceneParam(currentSceneId, {
+    clearSceneSpecific: !opts.preserveUrlParams,
+  });
+
+  // 切替前の参照画像をクリアして新シーンの混在を防止
+  overlayManager.clearReferenceImage();
+  currentRefName = null;
+  viewport.setCompareOptions({ refLabel: '' });
+
+  rebuildModel({ fit: opts.fit !== false });
+  rebuildParamsGUI();
+  syncSceneUI();
+  syncRefGUI();
+  syncCompareUI();
+
+  const refs = await refreshCompareRefSelect();
+  if (opts.ref) {
+    await loadReferenceByName(opts.ref);
+  }
+  viewport.render();
+
+  if (!opts.silent) {
+    showToast(`シーンを切替えました: ${currentSceneEntry.name}`);
+  }
+  return {
+    ok: true,
+    scene: currentSceneId,
+    meta: { ...currentSceneEntry.meta },
+    refs,
+  };
+}
+
 // ===== グローバル検証API (window.__MODELER__) =====
 window.__MODELER__ = {
+  setScene(sceneId, opts = {}) {
+    return setScene(sceneId, opts);
+  },
+  getScene() {
+    return currentSceneEntry ? { ...currentSceneEntry.meta } : null;
+  },
+  listScenes() {
+    return sceneRegistry.listScenes();
+  },
   setView(view) {
     applyViewMode(view);
     viewport.render();
@@ -872,6 +1023,8 @@ window.__MODELER__ = {
   getState() {
     const cState = viewport.getCompareState();
     return {
+      scene: currentSceneId,
+      sceneMeta: currentSceneEntry ? { ...currentSceneEntry.meta } : null,
       view: viewport.getMode(),
       shading: debugManager.shading,
       debug: { ...debugManager.flags },
@@ -891,7 +1044,9 @@ window.__MODELER__ = {
     };
   },
   exportGLB(filename = 'model.glb') {
-    return exportModelToGLB(currentModelRoot, debugManager, filename);
+    return exportModelToGLB(currentModelRoot, debugManager, filename, {
+      scene: currentSceneId,
+    });
   },
   loadReference(url, opts = {}) {
     return loadRefPreset(url, opts);
@@ -921,18 +1076,36 @@ function animate() {
 }
 animate();
 
-// ===== 状態保持カスタム HMR (model.js 差替時にカメラ・赤ペン・参照画像を維持) =====
+// ===== 状態保持カスタム HMR (scenes/<id>/index.js や parts/*.js 差替時にカメラ・赤ペン・参照画像を維持) =====
 if (import.meta.hot) {
-  import.meta.hot.accept('./model.js', (newMod) => {
-    if (!newMod) return;
-    currentModelModule = newMod;
-    // 既存パラメータ値をなるべく維持しつつ新キーを取り込む
-    modelParams = {
-      ...(newMod.defaultParams || {}),
-      ...modelParams,
-    };
-    rebuildModel({ fit: false });
+  import.meta.hot.accept('./scenes/registry.js', (newRegistry) => {
+    if (!newRegistry) return;
+    sceneRegistry = newRegistry;
+    const nextEntry =
+      sceneRegistry.getScene(currentSceneId) ||
+      sceneRegistry.getScene(sceneRegistry.DEFAULT_SCENE_ID);
+    if (!nextEntry) return;
+    const sameScene = nextEntry.id === currentSceneId;
+    currentSceneEntry = nextEntry;
+    currentSceneId = nextEntry.id;
+    currentModelModule = nextEntry.module;
+    const nextDefaults = { ...(currentModelModule.defaultParams || {}) };
+    if (sameScene) {
+      // 既存パラメータのうち新スキーマに存在するキーの現在値を維持
+      const merged = { ...nextDefaults };
+      for (const key of Object.keys(nextDefaults)) {
+        if (Object.prototype.hasOwnProperty.call(modelParams, key)) {
+          merged[key] = modelParams[key];
+        }
+      }
+      modelParams = merged;
+    } else {
+      modelParams = nextDefaults;
+    }
+    populateSceneSelect();
+    rebuildModel({ fit: !sameScene });
     rebuildParamsGUI();
-    showToast('model.js をホットリロードしました（状態保持）');
+    syncSceneUI();
+    showToast(`シーン「${currentSceneEntry.name}」をホットリロードしました（状態保持）`);
   });
 }

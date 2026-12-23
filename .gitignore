@@ -12,12 +12,12 @@ __pycache__/
 *.blend2
 
 # エクスポート出力（.gitkeep のみ管理）
-exports/*.glb
-exports/*.gltf
-exports/*.png
-exports/*.jpg
-exports/*.jpeg
-exports/*.blend
+exports/**/*.glb
+exports/**/*.gltf
+exports/**/*.png
+exports/**/*.jpg
+exports/**/*.jpeg
+exports/**/*.blend
 !exports/.gitkeep
 
 # ログ・OS / エディタ

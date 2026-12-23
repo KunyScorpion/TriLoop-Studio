@@ -743,7 +743,7 @@ class AIModelerProps(bpy.types.PropertyGroup):
     glb_path: bpy.props.StringProperty(
         name="GLBファイル",
         subtype="FILE_PATH",
-        default="//exports/model.glb",
+        default="//exports/latest.glb",
     )
     style_override: bpy.props.EnumProperty(
         name="スタイル上書き",

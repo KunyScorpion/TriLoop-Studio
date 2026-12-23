@@ -11,9 +11,14 @@
 - `web/` : Three.js + Vite 軽量3Dモデラー＆赤ペン添削アプリ
   - `web/src/helpers.js` : ハードサーフェス＆有機物・キャラ・Canvasテクスチャ生成ヘルパー群
   - `web/src/presets/` : 再利用可能なベース素体・パーツの保存フォルダ
-  - `web/src/model.js` : 現在制作中のモデル定義ファイル（HMR対象）
+  - `web/src/scenes/registry.js` : 全シーンを自動検出・登録するレジストリ（`import.meta.glob`）
+  - `web/src/scenes/<sceneId>/` : 作品ごとの分離フォルダ（`index.js` と `parts/*.js`、カスタム HMR 対象）
+  - `web/public/refs/<sceneId>/` : シーン別の参照画像フォルダ（`?scene=<sceneId>&view=compare&ref=<name>` 用）
+- `references/<sceneId>/` : 外部参照画像のシーン別保存先（`/refs/` 配信フォールバック対象）
 - `blender_addon/` : Blender 4.2〜5.x アドオン（`ai_modeler_bridge.py`）＆CLIレンダラー（`cli_render.py`）
-- `exports/` : `.glb`・レンダリング画像の出力先（`.gitkeep` 以外は Git 管理外）
+- `exports/` : 出力先ルート（`.gitkeep` 以外は Git 管理外）
+  - `exports/<sceneId>/` : シーン別の `.glb`・レンダリング画像・進捗ログ（`*_progress.md`）
+  - `exports/latest.glb` : Blender Live Watch 用の最新 `.glb` ミラー出力
 
 ## 2. 座標系規約（厳守）
 
@@ -24,7 +29,11 @@
 
 ## 3. コーディング＆メタデータ規約
 
-- モデル定義は **`web/src/model.js`** のみに記述し、`defaultParams` と `buildModel(params, H)` のみを `export` する。
+- 新規3D作品の制作時は必ず作品ID `<sceneId>`（英数字・`_`・`-`）を決め、以下の 3 フォルダを作成して他作品と混在させずに作業する：
+  - `web/src/scenes/<sceneId>/`（`index.js` と必要に応じて `parts/*.js`）
+  - `web/public/refs/<sceneId>/`（参照画像）
+  - `exports/<sceneId>/`（`.glb`・レンダリング画像・進捗ログ）
+- 各シーンのエントリーポイント **`web/src/scenes/<sceneId>/index.js`** からは `sceneMeta`（`{ id, name, category, description }`）・`defaultParams`・`buildModel(params, H)` を `export` する（`web/src/scenes/registry.js` が自動登録）。
 - パーツ生成には原則 **`web/src/helpers.js`**（`H.box`, `H.roundedBox`, `H.cylinder`, `H.sphere`, `H.extrude`, `H.lathe`, `H.placeOn`, `H.groundTo`, `H.mirrorX`, `H.sweepRibbon` / `H.hairStrand`, `H.loft`, `H.canvasTexture`）を使用する。
 - すべてのメッシュに **`mesh.userData.blender`** を適切に設定する（既定値マージあり）。
   - `style`: `'pbr'` | `'anime_toon'`
@@ -41,8 +50,9 @@
 モデリングや形状修正を行った際は、必ず以下の手順で **視覚検証＋数値検証** の両方を実施する。
 
 1. **`/browser` による目視確認**:
-   - `?view=quad&colorId=1&bbox=1`（4面図・カラーID・バウンディングボックス・寸法HUD）
-   - `?view=sheet&shading=toon&grid=0`（9面ターンテーブル・トゥーン輪郭線・テクスチャ確認）
+   - `?scene=<sceneId>&view=quad&colorId=1&bbox=1`（4面図・カラーID・バウンディングボックス・寸法HUD）
+   - `?scene=<sceneId>&view=sheet&shading=toon&grid=0`（9面ターンテーブル・トゥーン輪郭線・テクスチャ確認）
+   - `?scene=<sceneId>&view=compare&ref=front&focus=Head`（参照画像がある場合、左右並列比較で主要部位を拡大確認）
    - コンソールエラー・ネットワークエラーが **0件** であること。
 2. **`window.__MODELER__.getSpatialReport()` による数値照合**:
    - `Math.abs(report.groundOffset) <= 0.001`（接地ズレなし）

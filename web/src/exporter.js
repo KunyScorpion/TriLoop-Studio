@@ -48,22 +48,25 @@ export async function exportModelToGLB(
 
     if (preferLocal) {
       try {
-        const res = await fetch(
-          `/api/save-glb?name=${encodeURIComponent(filename)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream' },
-            body: arrayBuffer,
-          }
-        );
+        const query = new URLSearchParams({ name: filename });
+        if (options.scene) {
+          query.set('scene', String(options.scene));
+        }
+        const res = await fetch(`/api/save-glb?${query.toString()}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: arrayBuffer,
+        });
         if (res.ok) {
           const data = await res.json();
           if (data && data.ok) {
             return {
               ok: true,
               mode: 'local',
+              scene: data.scene || options.scene || null,
               filename: data.filename || filename,
               relativePath: data.relativePath || `exports/${filename}`,
+              latestRelativePath: data.latestRelativePath || null,
               path: data.path,
               bytes: data.bytes ?? arrayBuffer.byteLength,
             };

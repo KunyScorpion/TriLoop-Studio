@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import { buildHeadAndHair } from './parts/head_hair.js';
 
 /**
+ * シーンメタデータ（ツールバー切替UI・自動登録用）
+ */
+export const sceneMeta = {
+  id: 'dragon_santa',
+  name: 'ドラゴンサンタ (Sandra)',
+  category: 'character',
+  description: 'アニメ調ドラゴンサンタキャラクター',
+};
+
+/**
  * 調整可能なモデルパラメータ（lil-gui へ自動公開）
  */
 export const defaultParams = {
