@@ -11,26 +11,34 @@ description: WebモデラーとBlender連携を使って3Dモデルを制作・�
 
 ### 1. 事前確認（教訓と既存素体の再利用チェック）
 - `.agents/skills/model-3d-loop/references/lessons-learned.md` を読み、過去の失敗・改善ポイントを頭に入れる。
-- `web/src/presets/` を確認し、ベース素体や再利用可能なパーツ（`simple_head.js`, `modern_chair.js` など）があれば積極的に流用する。
+- `web/src/presets/` を確認し、ベース素体や再利用可能なパーツ（`simple_head.js`, `sculpted_anime_head.js`, `modern_chair.js` など）があれば積極的に流用する。
 - 目標サイズ（m単位）、スタイル（`pbr` / `anime_toon` / 複合）、主要パーツ構成を整理する。
 
-### 2. 参照画像オニオンスキンの案内
+### 2. 参照画像の準備と活用（オニオンスキン / 並列比較）
 - ユーザーに三面図・立ち絵・コンセプトアート等の参照画像がある場合は、Webモデラー上部の **「参照画像」ボタン** または **ドラッグ＆ドロップ** での読み込みを案内する。
+- `web/public/refs/`（`front.jpg`, `side.jpg`, `back.jpg`, `detail.jpg` 等）へ配置しておけば、`?view=compare&ref=<name>` の URL クエリから直接 **左右並列比較（`compare` モード）** が利用できる。
 - `quad` ビューでは `FRONT` / `RIGHT` ペインに合わせて `targetPane`・`opacity`・`scale`・`offsetX/Y` を `lil-gui` で微調整できることを伝える。
 
 ### 3. 段階的モデリング（`web/src/model.js`）
+- キャラクター等の複雑モデルでは、`web/src/model.js` を統合エントリーポイント（`defaultParams` と `buildModel(params, H)` のみ `export`）に保ち、部位別モジュール（例: `web/src/parts/head.js`, `torso.js`, `hair.js`, `wings.js`, `tail.js`, `textures.js`）へ分割設計する。
 1. **ブロックアウト（大づかみの比率）**: 主要シルエット・寸法・接地（`Y = 0`）を先に確立する。
 2. **ディテール構築**:
    - ハードサーフェスは `H.roundedBox`, `H.extrude`, `H.lathe`, `H.cylinder`, `H.placeOn`, `H.groundTo` を活用し、面取り・接合・回転後パーツの接地精度を確保する。
-   - キャラクター・有機物は `H.loft`（胴体・頭・スカート）と `H.sweepRibbon` / `H.hairStrand`（髪束・リボン）でクリーンな Quad トポロジを構築し、左右対称パーツは `H.mirrorX` で生成する。アニメ調の頭部メッシュには `receiveShadow: false` を設定して前髪の落ち影による暗化を防ぐ。
-   - 瞳・眉・チーク・木目・柄・デカールは `H.canvasTexture` で高解像度 Canvas 2D 描画する。
+   - キャラクター・有機物は `H.loft`（胴体・スカート）または `presets/sculpted_anime_head.js`（彫刻頭部・ベースドーム・エルフ耳）、髪束は頭皮法線追従の `H.scalpHairStrand` + `H.hairGradientTexture`、角・尻尾・腕など背腹方向と節が重要な部位は `H.orientedTube` を使い、左右対称パーツは `H.mirrorX` で生成する（`+X` 側パーツを `-Z` 後方へ振る場合は `rotation.y > 0` を指定）。アニメ調の頭部・髪・ベースドーム・耳・角には `receiveShadow: false` を設定して落ち影ノイズを防ぐ。
+   - 瞳・眉・チーク・木目・柄・デカールは `H.canvasTexture` で高解像度 Canvas 2D 描画する。円周 UV の頭部へ顔を描く場合は円周・高さの比率差歪みを防ぐため `ctx.scale(headH / (2 * Math.PI * r), 1.0)`（目安 `UX ≈ 0.39`）で正円座標系に補正し、`2048×2048` で描画する。
+   - 拡大比較で構造的な違和感がある部位は小手先の数値微調整で粘らず、該当部位モジュール単位で構造リビルドする。
 3. **メタデータ設定**: 全パーツに `userData.blender`（`style`, `category`, `material`, `bevelWidth`, `subdiv`, `outlineWidth`）を設定する。`RoundedBoxGeometry` など既に角丸分割済みの形状には `category: 'organic'`（`SUBSURF`）を避け、`category: 'raw'`（または低ベベル `hard_surface`）を指定する。
 
 ### 4. 自律検証（視覚＋数値）
 - 開発サーバー（既定 `http://127.0.0.1:5173/`）が起動している状態で `/browser` を用い、以下を確認する：
   1. `?view=quad&colorId=1&bbox=1` のスクリーンショット撮影（比率・接地・パーツ分割・寸法確認）
   2. `?view=sheet&shading=toon&grid=0` または `?view=sheet&shading=pbr` のスクリーンショット撮影（全方向・背面・俯瞰・煽り・フォーカスズーム確認）
-  3. コンソールエラー・ネットワークエラーが **0件** であることを確認
+  3. **部位別の並列拡大比較チェック（`view=compare`・参照画像がある場合必須）**:
+     - `?view=compare&ref=<front|side|back|detail>&angle=<front|side|back|3/4>&focus=<GroupOrPart>` で、参照画像と 3D モデルを左右に並べて主要部位を自動拡大確認する（例: `?view=compare&ref=front&angle=front&focus=Head`、`?view=compare&ref=detail&angle=3/4&focus=Head`、`?view=compare&ref=side&angle=side`、`?view=compare&ref=back&angle=back&focus=Tail`）。
+     - `/browser` や検証スクリプトからは `await window.__MODELER__.setCompare({ ref, angle, focus })`（必要に応じて `projection: 'auto' | 'ortho' | 'tele'`）で連続切替して主要部位を漏れなくチェックする。
+     - **引きの4面図だけで合格判定せず**、部位別の拡大比較で細部のシルエット・比率・接合を確認する。構造的な破綻がある部位は数値微調整で粘らず、部位モジュール単位で構造リビルドする。
+     - 部位別の自律改善ループを行う場合は、厳格採点で下位2項目を構造改修し、`exports/<part>_progress.md` に採点推移・差分・診断値を逐次記録する。ブラウザツールで `page.evaluate` が非対応の場合は、`Compare` UI 切替＋空間診断 HUD 読み取り＋ネットワークエラー確認で代替検証する。
+  4. コンソールエラー・ネットワークエラーが **0件** であることを確認
 - `window.__MODELER__.getSpatialReport()` を実行し、以下を数値検証する：
   - `Math.abs(groundOffset) <= 0.001`
   - `groupGroundOffsets` の全トップレベルグループが接地許容範囲内であること

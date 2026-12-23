@@ -249,6 +249,32 @@ function subdivideLoftRings(rawRings, verticalSubdivs, smooth) {
 }
 
 /**
+ * 滑らかなエルミート補間（edge0〜edge1 を 0〜1 へ）
+ */
+function smoothstep(edge0, edge1, x) {
+  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * 期待する外向き法線ベクトルと整合するよう三角形の巻き順を自動検証して追加する
+ */
+function pushTriOriented(indices, positions, a, b, c, expectedNormal) {
+  const ax = positions[a * 3], ay = positions[a * 3 + 1], az = positions[a * 3 + 2];
+  const e1x = positions[b * 3] - ax, e1y = positions[b * 3 + 1] - ay, e1z = positions[b * 3 + 2] - az;
+  const e2x = positions[c * 3] - ax, e2y = positions[c * 3 + 1] - ay, e2z = positions[c * 3 + 2] - az;
+  const nx = e1y * e2z - e1z * e2y;
+  const ny = e1z * e2x - e1x * e2z;
+  const nz = e1x * e2y - e1y * e2x;
+  const dot = nx * expectedNormal.x + ny * expectedNormal.y + nz * expectedNormal.z;
+  if (dot >= 0) {
+    indices.push(a, b, c);
+  } else {
+    indices.push(a, c, b);
+  }
+}
+
+/**
  * 円周シーム（j = 0 と j = radialSegments）の法線を平均化して縦の継ぎ目を平滑化する
  */
 function smoothSeamNormals(geometry, ringCount, radialSegments) {
@@ -728,6 +754,346 @@ export const H = {
       ...opts,
     });
   },
+
+  /**
+   * 背腹ベクトル（upFn）を明示指定し、節・凹凸変調（radiusMod）と外向き巻き順検証を行うチューブ生成ヘルパー
+   * ドラゴン角・尻尾・腕・ケーブル等、ねじれ防止＆テクスチャ方向合わせが必須の部位に使用する
+   */
+  orientedTube(opts = {}) {
+    const rawPts = opts.points || [
+      [0, 0, 0],
+      [0, 0.12, -0.04],
+      [0, 0.24, -0.06],
+    ];
+    const curvePts = rawPts.map((p) =>
+      p instanceof THREE.Vector3 ? p.clone() : new THREE.Vector3(p[0], p[1], p[2])
+    );
+    const curve = new THREE.CatmullRomCurve3(curvePts, false, 'catmullrom', opts.tension ?? 0.45);
+    const segments = Math.max(4, opts.segments ?? 28);
+    const radialSegments = Math.max(6, opts.radialSegments ?? 16);
+    const radiiX = opts.radiiX ?? opts.radii ?? [0.04, 0.02];
+    const radiiY = opts.radiiY ?? opts.radii ?? [0.04, 0.02];
+    const capStart = opts.capStart !== undefined ? opts.capStart : true;
+    const capEnd = opts.capEnd !== undefined ? opts.capEnd : true;
+    const radiusMod = typeof opts.radiusMod === 'function' ? opts.radiusMod : null;
+    const upFn =
+      typeof opts.upFn === 'function'
+        ? opts.upFn
+        : () => new THREE.Vector3(0, 1, 0);
+
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const ringStride = radialSegments + 1;
+    const ringCenters = [];
+    const ringTangents = [];
+
+    for (let i = 0; i <= segments; i++) {
+      const v = i / segments;
+      const center = curve.getPointAt(v);
+      const tangent = curve.getTangentAt(v).normalize();
+      ringCenters.push(center);
+      ringTangents.push(tangent);
+
+      let up = upFn(v, center, tangent).clone();
+      if (Math.abs(up.dot(tangent)) > 0.92) {
+        up = Math.abs(tangent.z) < 0.8 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+      }
+      const upVec = up.addScaledVector(tangent, -up.dot(tangent)).normalize();
+      const rightVec = new THREE.Vector3().crossVectors(tangent, upVec).normalize();
+
+      const mod = radiusMod ? radiusMod(v) : 1.0;
+      const rx = sampleArray(radiiX, v, 0.03) * mod;
+      const ry = sampleArray(radiiY, v, 0.03) * mod;
+
+      for (let j = 0; j <= radialSegments; j++) {
+        const u = j / radialSegments;
+        const angle = (u - 0.5) * Math.PI * 2;
+        const p = center
+          .clone()
+          .addScaledVector(rightVec, Math.sin(angle) * rx)
+          .addScaledVector(upVec, Math.cos(angle) * ry);
+        positions.push(p.x, p.y, p.z);
+        uvs.push(u, v);
+      }
+    }
+
+    const tmpOut = new THREE.Vector3();
+    for (let i = 0; i < segments; i++) {
+      const cMid = new THREE.Vector3().lerpVectors(ringCenters[i], ringCenters[i + 1], 0.5);
+      for (let j = 0; j < radialSegments; j++) {
+        const a = i * ringStride + j;
+        const b = (i + 1) * ringStride + j;
+        const c = (i + 1) * ringStride + (j + 1);
+        const d = i * ringStride + (j + 1);
+        const qa = new THREE.Vector3(
+          (positions[a * 3] + positions[b * 3] + positions[c * 3] + positions[d * 3]) * 0.25,
+          (positions[a * 3 + 1] + positions[b * 3 + 1] + positions[c * 3 + 1] + positions[d * 3 + 1]) * 0.25,
+          (positions[a * 3 + 2] + positions[b * 3 + 2] + positions[c * 3 + 2] + positions[d * 3 + 2]) * 0.25
+        );
+        tmpOut.subVectors(qa, cMid);
+        pushTriOriented(indices, positions, a, d, b, tmpOut);
+        pushTriOriented(indices, positions, b, d, c, tmpOut);
+      }
+    }
+
+    if (capStart) {
+      const startCenter = ringCenters[0];
+      const startOut = ringTangents[0].clone().negate();
+      const sIdx = positions.length / 3;
+      positions.push(startCenter.x, startCenter.y, startCenter.z);
+      uvs.push(0.5, 0);
+      for (let j = 0; j < radialSegments; j++) {
+        pushTriOriented(indices, positions, sIdx, j, j + 1, startOut);
+      }
+    }
+
+    if (capEnd) {
+      const endCenter = ringCenters[segments];
+      const endOut = ringTangents[segments];
+      const eIdx = positions.length / 3;
+      const base = segments * ringStride;
+      positions.push(endCenter.x, endCenter.y, endCenter.z);
+      uvs.push(0.5, 1);
+      for (let j = 0; j < radialSegments; j++) {
+        pushTriOriented(indices, positions, eIdx, base + j + 1, base + j, endOut);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    smoothSeamNormals(geo, segments + 1, radialSegments);
+
+    return finalizeMesh(
+      geo,
+      {
+        anchor: opts.anchor || 'raw',
+        ...opts,
+      },
+      {
+        style: 'anime_toon',
+        category: 'organic',
+        material: 'custom',
+        subdiv: 1,
+        outlineWidth: 0.0025,
+      }
+    );
+  },
+
+  /**
+   * 頭皮中心（headCenter）からの外向き法線を厚み軸とするアニメ髪リボン生成ヘルパー
+   * クレセント＋中央稜線ブレード断面で側頭部でもねじれにくく、自然に頭皮へ沿う
+   */
+  scalpHairStrand(opts = {}) {
+    const rawPts = opts.points || [
+      [0, 1.49, 0.02],
+      [0, 1.44, 0.09],
+      [0, 1.37, 0.09],
+    ];
+    const curvePts = rawPts.map((p) =>
+      p instanceof THREE.Vector3 ? p.clone() : new THREE.Vector3(p[0], p[1], p[2])
+    );
+    const curve = new THREE.CatmullRomCurve3(curvePts, false, 'catmullrom', opts.tension ?? 0.45);
+    const segments = Math.max(8, opts.segments ?? 20);
+    const radialSegments = Math.max(8, opts.radialSegments ?? 10);
+    const widths = opts.widths ?? [0.04, 0.032, 0.002];
+    const thicknesses = opts.thicknesses ?? [0.016, 0.012, 0.0018];
+    const arch = opts.arch ?? 0.24;
+    const ridge = opts.ridge ?? 0.30;
+    const rollAngles = opts.rollAngles ?? 0;
+    const tipSharp = opts.tipSharp !== undefined ? opts.tipSharp : true;
+    const hc = opts.headCenter ?? opts.refCenter ?? [0, 1.376, -0.008];
+    const refCenter = hc instanceof THREE.Vector3 ? hc : new THREE.Vector3(hc[0], hc[1], hc[2]);
+    const outBiasVec = opts.outBias
+      ? (opts.outBias instanceof THREE.Vector3
+          ? opts.outBias
+          : new THREE.Vector3(opts.outBias[0], opts.outBias[1], opts.outBias[2]))
+      : null;
+
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const ringStride = radialSegments + 1;
+    const ringCenters = [];
+    const ringTangents = [];
+    const qRoll = new THREE.Quaternion();
+    let prevNrm = null;
+
+    for (let i = 0; i <= segments; i++) {
+      const v = i / segments;
+      const center = curve.getPointAt(v);
+      const tangent = curve.getTangentAt(v).normalize();
+      ringCenters.push(center);
+      ringTangents.push(tangent);
+
+      const outDir = center.clone().sub(refCenter);
+      if (outBiasVec) outDir.add(outBiasVec);
+      if (outDir.lengthSq() < 1e-8) outDir.set(0, 0, 1);
+      else outDir.normalize();
+
+      let nrm = outDir.clone().addScaledVector(tangent, -outDir.dot(tangent));
+      if (nrm.lengthSq() < 1e-5) {
+        nrm = prevNrm
+          ? prevNrm.clone().addScaledVector(tangent, -prevNrm.dot(tangent))
+          : new THREE.Vector3(0, 0, 1).addScaledVector(tangent, -tangent.z);
+      }
+      nrm.normalize();
+      if (prevNrm && nrm.dot(prevNrm) < 0) nrm.negate();
+      prevNrm = nrm.clone();
+
+      const roll = Array.isArray(rollAngles) ? sampleArray(rollAngles, v, 0) : rollAngles * v;
+      if (Math.abs(roll) > 1e-5) {
+        qRoll.setFromAxisAngle(tangent, roll);
+        nrm.applyQuaternion(qRoll).normalize();
+      }
+      const widthDir = new THREE.Vector3().crossVectors(tangent, nrm).normalize();
+
+      let wVal = sampleArray(widths, v, 0.03);
+      let tVal = sampleArray(thicknesses, v, 0.012);
+      if (tipSharp && v > 0.85) {
+        const tipK = (v - 0.85) / 0.15;
+        wVal = THREE.MathUtils.lerp(wVal, Math.max(0.0014, wVal * 0.16), tipK * tipK);
+        tVal = THREE.MathUtils.lerp(tVal, Math.max(0.0012, tVal * 0.25), tipK * tipK);
+      }
+      const halfW = Math.max(0.0008, wVal * 0.5);
+      const halfT = Math.max(0.0006, tVal * 0.5);
+
+      for (let j = 0; j <= radialSegments; j++) {
+        const u = j / radialSegments;
+        const theta = u * Math.PI * 2;
+        const sx = Math.cos(theta);
+        const sy = Math.sin(theta);
+
+        const lx = Math.sign(sx) * Math.pow(Math.abs(sx), 0.92);
+        let ly;
+        if (sy >= 0) {
+          ly = Math.pow(sy, 0.85) * 0.72 + Math.pow(1 - Math.abs(sx), 1.6) * ridge;
+        } else {
+          ly = -Math.pow(-sy, 1.2) * 0.36;
+        }
+        ly -= sx * sx * arch;
+
+        const p = center
+          .clone()
+          .addScaledVector(widthDir, lx * halfW)
+          .addScaledVector(nrm, ly * halfT);
+
+        positions.push(p.x, p.y, p.z);
+        uvs.push(u, v);
+      }
+    }
+
+    const tmpOut = new THREE.Vector3();
+    for (let i = 0; i < segments; i++) {
+      const cMid = new THREE.Vector3().lerpVectors(ringCenters[i], ringCenters[i + 1], 0.5);
+      for (let j = 0; j < radialSegments; j++) {
+        const a = i * ringStride + j;
+        const b = (i + 1) * ringStride + j;
+        const c = (i + 1) * ringStride + (j + 1);
+        const d = i * ringStride + (j + 1);
+        const qa = new THREE.Vector3(
+          (positions[a * 3] + positions[b * 3] + positions[c * 3] + positions[d * 3]) * 0.25,
+          (positions[a * 3 + 1] + positions[b * 3 + 1] + positions[c * 3 + 1] + positions[d * 3 + 1]) * 0.25,
+          (positions[a * 3 + 2] + positions[b * 3 + 2] + positions[c * 3 + 2] + positions[d * 3 + 2]) * 0.25
+        );
+        tmpOut.subVectors(qa, cMid);
+        pushTriOriented(indices, positions, a, d, b, tmpOut);
+        pushTriOriented(indices, positions, b, d, c, tmpOut);
+      }
+    }
+
+    const startCenter = ringCenters[0];
+    const startOut = ringTangents[0].clone().negate();
+    const sIdx = positions.length / 3;
+    positions.push(startCenter.x, startCenter.y, startCenter.z);
+    uvs.push(0.5, 0);
+    for (let j = 0; j < radialSegments; j++) {
+      pushTriOriented(indices, positions, sIdx, j, j + 1, startOut);
+    }
+
+    const endCenter = ringCenters[segments];
+    const endOut = ringTangents[segments];
+    const eIdx = positions.length / 3;
+    const base = segments * ringStride;
+    positions.push(endCenter.x, endCenter.y, endCenter.z);
+    uvs.push(0.5, 1);
+    for (let j = 0; j < radialSegments; j++) {
+      pushTriOriented(indices, positions, eIdx, base + j + 1, base + j, endOut);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    smoothSeamNormals(geo, segments + 1, radialSegments);
+
+    return finalizeMesh(
+      geo,
+      {
+        anchor: opts.anchor || 'raw',
+        roughness: opts.roughness ?? 0.56,
+        receiveShadow: opts.receiveShadow !== undefined ? opts.receiveShadow : false,
+        ...opts,
+      },
+      {
+        style: 'anime_toon',
+        category: 'organic',
+        material: 'hair',
+        subdiv: 1,
+        outlineWidth: 0.0014,
+      }
+    );
+  },
+
+  /**
+   * アニメ髪用グラデーション CanvasTexture 生成ヘルパー（根元〜天使の輪ハイライト〜毛先＋繊細な縦筋）
+   */
+  hairGradientTexture(opts = {}) {
+    const baseCol = new THREE.Color(opts.hairColor || '#f09986');
+    const rootCol = baseCol.clone().offsetHSL(-0.01, 0.05, -0.07);
+    const hiCol = baseCol.clone().offsetHSL(0.01, 0.02, 0.10);
+    const tipCol = baseCol.clone().offsetHSL(-0.008, 0.04, -0.03);
+    const width = opts.width ?? 512;
+    const height = opts.height ?? 512;
+
+    return H.canvasTexture(
+      (ctx, w, h) => {
+        const grad = ctx.createLinearGradient(0, h, 0, 0);
+        grad.addColorStop(0.0, `#${rootCol.getHexString()}`);
+        grad.addColorStop(0.28, `#${baseCol.getHexString()}`);
+        grad.addColorStop(0.45, `#${hiCol.getHexString()}`);
+        grad.addColorStop(0.62, `#${baseCol.getHexString()}`);
+        grad.addColorStop(1.0, `#${tipCol.getHexString()}`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < 24; i++) {
+          const x = (i / 24) * w;
+          const alpha = i % 3 === 0 ? 0.10 : 0.045;
+          ctx.fillStyle =
+            i % 2 === 0
+              ? `rgba(255, 232, 224, ${alpha})`
+              : `rgba(176, 86, 72, ${alpha * 0.7})`;
+          ctx.fillRect(x, 0, w / 42, h);
+        }
+      },
+      {
+        width,
+        height,
+        name: opts.name || 'anime_hair_tex',
+        wrapS: THREE.RepeatWrapping,
+      }
+    );
+  },
+
+  /**
+   * 滑らかなエルミート補間（プリセット・カスタムジオメトリでも再利用可能）
+   */
+  smoothstep,
 
   /**
    * 複数断面ループを滑らかに補間して Quad トポロジ＋UV付きメッシュを生成する

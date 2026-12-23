@@ -23,6 +23,7 @@ export class OverlayManager {
     // 参照画像状態
     this.refImage = null;
     this.refDataUrl = '';
+    this.compareOpacity = null;
     this.refState = {
       visible: true,
       placement: 'background', // 'background' | 'foreground'
@@ -31,6 +32,7 @@ export class OverlayManager {
       scale: 1.0,
       offsetX: 0,
       offsetY: 0,
+      flipX: false,
     };
 
     // 赤ペン状態
@@ -277,15 +279,58 @@ export class OverlayManager {
     reader.readAsDataURL(file);
   }
 
+  /**
+   * URL から参照画像を読み込む（/references/front.jpg 等）
+   */
+  loadReferenceUrl(url, opts = {}) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        this.refImage = img;
+        this.refDataUrl = url;
+        this.refState.visible = true;
+        if (opts.placement !== undefined) this.refState.placement = opts.placement;
+        if (opts.targetPane !== undefined) this.refState.targetPane = opts.targetPane;
+        if (opts.opacity !== undefined) this.refState.opacity = Number(opts.opacity);
+        if (opts.scale !== undefined) this.refState.scale = Number(opts.scale);
+        if (opts.offsetX !== undefined) this.refState.offsetX = Number(opts.offsetX);
+        if (opts.offsetY !== undefined) this.refState.offsetY = Number(opts.offsetY);
+        if (opts.flipX !== undefined) this.refState.flipX = Boolean(opts.flipX);
+        this.renderReferenceLayer();
+        this.onNotify(`参照画像を読み込みました: ${url.split('/').pop()}`);
+        resolve({ width: img.width, height: img.height, url });
+      };
+      img.onerror = () => {
+        const msg = `参照画像の読み込みに失敗しました: ${url}`;
+        if (!opts.silent) {
+          this.onNotify(msg);
+        }
+        reject(new Error(msg));
+      };
+      img.src = url;
+    });
+  }
+
   clearReferenceImage() {
     this.refImage = null;
     this.refDataUrl = '';
     this.renderReferenceLayer();
   }
 
+  getEffectiveRefOpacity() {
+    if (this.viewport.getMode() === 'compare') {
+      return this.compareOpacity !== null ? this.compareOpacity : 1.0;
+    }
+    return this.refState.opacity;
+  }
+
   getActiveRefPaneRect(width, height) {
     const panes = this.viewport.getPanes(width, height);
     const mode = this.viewport.getMode();
+    if (mode === 'compare') {
+      return panes.find((p) => p.id === 'compare_ref') || panes[0];
+    }
     const target = this.refState.targetPane;
 
     if (target === 'auto') {
@@ -304,14 +349,38 @@ export class OverlayManager {
     this.refBgEl.classList.add('hidden');
     this.refFgEl.classList.add('hidden');
 
-    if (!this.refImage || !this.refState.visible) return;
-
     const w = this.glCanvas.clientWidth || window.innerWidth;
     const h = this.glCanvas.clientHeight || window.innerHeight;
+    const mode = this.viewport.getMode();
+    const isCompare = mode === 'compare';
     const pane = this.getActiveRefPaneRect(w, h);
     if (!pane) return;
 
-    const layer = this.refState.placement === 'foreground' ? this.refFgEl : this.refBgEl;
+    if (isCompare && (!this.refImage || !this.refState.visible)) {
+      this.refBgEl.classList.remove('hidden');
+      const box = document.createElement('div');
+      box.className = 'ref-pane-box';
+      box.style.left = `${pane.x}px`;
+      box.style.top = `${pane.y}px`;
+      box.style.width = `${pane.w}px`;
+      box.style.height = `${pane.h}px`;
+
+      const empty = document.createElement('div');
+      empty.className = 'compare-ref-empty';
+      const inner = document.createElement('div');
+      inner.className = 'compare-ref-empty-box';
+      inner.textContent =
+        '参照画像が未選択です。上部バーまたは ?ref=front / ドラッグ＆ドロップで読み込めます。';
+      empty.appendChild(inner);
+      box.appendChild(empty);
+      this.refBgEl.appendChild(box);
+      return;
+    }
+
+    if (!this.refImage || !this.refState.visible) return;
+
+    // compare モードは左ペインに 3D が描かれないため、赤ペン層の下の bg 層に常時表示
+    const layer = !isCompare && this.refState.placement === 'foreground' ? this.refFgEl : this.refBgEl;
     layer.classList.remove('hidden');
 
     const box = document.createElement('div');
@@ -323,13 +392,20 @@ export class OverlayManager {
 
     const img = document.createElement('img');
     img.src = this.refDataUrl;
-    const fitScale = Math.min(pane.w / this.refImage.width, pane.h / this.refImage.height);
+    const padX = isCompare ? 16 : 0;
+    const padTop = isCompare ? 84 : 0;
+    const padBottom = isCompare ? 42 : 0;
+    const availW = Math.max(16, pane.w - padX * 2);
+    const availH = Math.max(16, pane.h - padTop - padBottom);
+    const fitScale = Math.min(availW / this.refImage.width, availH / this.refImage.height);
     const drawW = this.refImage.width * fitScale * this.refState.scale;
     const drawH = this.refImage.height * fitScale * this.refState.scale;
+    const centerShiftY = isCompare ? (padTop - padBottom) * 0.5 : 0;
     img.style.width = `${drawW}px`;
     img.style.height = `${drawH}px`;
-    img.style.opacity = String(this.refState.opacity);
-    img.style.transform = `translate(calc(-50% + ${this.refState.offsetX}px), calc(-50% + ${this.refState.offsetY}px))`;
+    img.style.opacity = String(this.getEffectiveRefOpacity());
+    const scaleX = this.refState.flipX ? -1 : 1;
+    img.style.transform = `translate(calc(-50% + ${this.refState.offsetX}px), calc(-50% + ${this.refState.offsetY + centerShiftY}px)) scaleX(${scaleX})`;
 
     box.appendChild(img);
     layer.appendChild(box);
@@ -353,6 +429,8 @@ export class OverlayManager {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
+    const isCompare = this.viewport.getMode() === 'compare';
+
     const drawRefOnCtx = () => {
       if (!this.refImage || !this.refState.visible) return;
       const pane = this.getActiveRefPaneRect(w, h);
@@ -361,25 +439,36 @@ export class OverlayManager {
       ctx.beginPath();
       ctx.rect(pane.x, pane.y, pane.w, pane.h);
       ctx.clip();
-      ctx.globalAlpha = this.refState.opacity;
-      const fitScale = Math.min(pane.w / this.refImage.width, pane.h / this.refImage.height);
+      ctx.globalAlpha = this.getEffectiveRefOpacity();
+      const padX = isCompare ? 16 : 0;
+      const padTop = isCompare ? 84 : 0;
+      const padBottom = isCompare ? 42 : 0;
+      const availW = Math.max(16, pane.w - padX * 2);
+      const availH = Math.max(16, pane.h - padTop - padBottom);
+      const fitScale = Math.min(availW / this.refImage.width, availH / this.refImage.height);
       const drawW = this.refImage.width * fitScale * this.refState.scale;
       const drawH = this.refImage.height * fitScale * this.refState.scale;
       const dx = pane.x + (pane.w - drawW) * 0.5 + this.refState.offsetX;
-      const dy = pane.y + (pane.h - drawH) * 0.5 + this.refState.offsetY;
-      ctx.drawImage(this.refImage, dx, dy, drawW, drawH);
+      const dy = pane.y + padTop + (availH - drawH) * 0.5 + this.refState.offsetY;
+      if (this.refState.flipX) {
+        ctx.translate(dx + drawW, dy);
+        ctx.scale(-1, 1);
+        ctx.drawImage(this.refImage, 0, 0, drawW, drawH);
+      } else {
+        ctx.drawImage(this.refImage, dx, dy, drawW, drawH);
+      }
       ctx.restore();
     };
 
-    // 2. 背面参照画像
-    if (this.refState.placement === 'background') drawRefOnCtx();
+    // 2. 背面参照画像（compare モード時は常に背景フェーズで左ペインに描画）
+    if (isCompare || this.refState.placement === 'background') drawRefOnCtx();
 
     // 3. WebGL 描画（最新フレームをレンダリングしてから転写）
     this.viewport.render();
     ctx.drawImage(this.glCanvas, 0, 0, w, h);
 
     // 4. 前面参照画像
-    if (this.refState.placement === 'foreground') drawRefOnCtx();
+    if (!isCompare && this.refState.placement === 'foreground') drawRefOnCtx();
 
     // 5. ビュー分割枠＆ラベル
     const panes = this.viewport.getPanes(w, h);
@@ -391,10 +480,11 @@ export class OverlayManager {
 
       ctx.font = '600 11px "Segoe UI", sans-serif';
       const tw = ctx.measureText(p.label).width;
+      const labelX = p.id === 'compare_3d' ? p.x + p.w - tw - 22 : p.x + 8;
       ctx.fillStyle = 'rgba(10,14,22,0.75)';
-      ctx.fillRect(p.x + 8, p.y + 8, tw + 14, 20);
+      ctx.fillRect(labelX, p.y + 8, tw + 14, 20);
       ctx.fillStyle = '#f3f6fb';
-      ctx.fillText(p.label, p.x + 15, p.y + 22);
+      ctx.fillText(p.label, labelX + 7, p.y + 22);
     }
     ctx.restore();
 

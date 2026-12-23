@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231e293b'/%3E%3Cpath d='M16 6l9 5v10l-9 5-9-5V11z' fill='none' stroke='%2360a5fa' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
     <title>AI 3Dモデラー &amp; 赤ペン添削スタジオ</title>
   </head>
   <body>
@@ -25,6 +26,7 @@
             <button data-view="single" class="tb-btn active">Single</button>
             <button data-view="quad" class="tb-btn">Quad</button>
             <button data-view="sheet" class="tb-btn">Sheet</button>
+            <button data-view="compare" class="tb-btn">Compare</button>
           </div>
 
           <div class="toolbar-group" role="group" aria-label="シェーディング切替">
@@ -45,6 +47,22 @@
             <button id="btn-export-glb" class="tb-btn primary" title="exports/model.glb へ直接保存（Blender Live Watch連携）">Export .GLB</button>
           </div>
         </header>
+
+        <!-- 並列比較用サブツールバー -->
+        <div id="compare-bar" class="hidden" role="toolbar" aria-label="比較ビュー操作">
+          <select id="compare-ref-select" class="cb-select" title="参照画像切替"></select>
+          <span class="ab-sep"></span>
+          <button data-compare-angle="front" class="cb-btn active">Front</button>
+          <button data-compare-angle="side" class="cb-btn">Side</button>
+          <button data-compare-angle="back" class="cb-btn">Back</button>
+          <button data-compare-angle="3/4" class="cb-btn">3/4</button>
+          <span class="ab-sep"></span>
+          <button data-compare-proj="auto" class="cb-btn active">Auto</button>
+          <button data-compare-proj="ortho" class="cb-btn">Ortho</button>
+          <button data-compare-proj="tele" class="cb-btn">Tele</button>
+          <span class="ab-sep"></span>
+          <select id="compare-focus-select" class="cb-select" title="フォーカス対象パーツ"></select>
+        </div>
 
         <!-- 赤ペン用サブツールバー -->
         <div id="annotation-bar" class="hidden" role="toolbar" aria-label="赤ペンツール">
