@@ -12,13 +12,21 @@ __pycache__/
 *.blend2
 
 # エクスポート出力（.gitkeep のみ管理）
-exports/**/*.glb
-exports/**/*.gltf
-exports/**/*.png
-exports/**/*.jpg
-exports/**/*.jpeg
-exports/**/*.blend
+exports/*
 !exports/.gitkeep
+
+# 制作物シーンはデフォルトの western_salon（および registry.js）のみ Git 管理し、他作品は除外
+web/src/scenes/*
+!web/src/scenes/registry.js
+!web/src/scenes/western_salon/
+
+# 参照画像は western_salon（および .gitkeep）のみ Git 管理し、他作品は除外
+web/public/refs/*
+!web/public/refs/.gitkeep
+!web/public/refs/western_salon/
+
+references/*
+!references/western_salon/
 
 # ログ・OS / エディタ
 *.log

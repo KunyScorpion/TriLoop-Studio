@@ -234,6 +234,31 @@ def apply_rotation_scale_safe(obj):
 # ============================================================
 # モディファイア自動付与
 # ============================================================
+def enable_cycles_gpu(scene):
+    """OPTIX → CUDA → HIP → ONEAPI の順で Cycles GPU デバイスを有効化する"""
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    try:
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for dev_type in ("OPTIX", "CUDA", "HIP", "ONEAPI"):
+            try:
+                prefs.compute_device_type = dev_type
+                prefs.get_devices()
+                gpu_devs = [d for d in prefs.devices if d.type == dev_type]
+                if not gpu_devs:
+                    continue
+                for d in prefs.devices:
+                    d.use = d.type == dev_type
+                scene.cycles.device = "GPU"
+                print(f"[AI Modeler] Cycles GPU 有効化: {dev_type} ({[d.name for d in gpu_devs]})")
+                return dev_type
+            except Exception:
+                continue
+    except Exception as exc:
+        print(f"[AI Modeler] Cycles GPU 初期化スキップ (CPUフォールバック): {exc}")
+    return "CPU"
+
+
 def apply_category_modifiers(obj, meta, auto_apply=False):
     category = meta["category"]
     mesh = obj.data
@@ -255,11 +280,12 @@ def apply_category_modifiers(obj, meta, auto_apply=False):
 
     elif category == "organic":
         set_smooth_shading(mesh, True)
-        levels = max(1, min(3, meta["subdiv"]))
-        sub = obj.modifiers.new(name="AI_Subsurf", type="SUBSURF")
-        sub.subdivision_type = "CATMULL_CLARK"
-        sub.levels = levels
-        sub.render_levels = levels
+        if meta["subdiv"] > 0:
+            levels = max(1, min(3, meta["subdiv"]))
+            sub = obj.modifiers.new(name="AI_Subsurf", type="SUBSURF")
+            sub.subdivision_type = "CATMULL_CLARK"
+            sub.levels = levels
+            sub.render_levels = levels
 
     elif category == "terrain":
         set_smooth_shading(mesh, True)
@@ -323,8 +349,15 @@ def find_base_color_image_node(mat):
     return img_node, base_color
 
 
+def _is_default_three_gray(color):
+    """Three.js createMaterial の既定色 (#cbd5e1 のリニア相当) かどうか判定"""
+    # sRGB #cbd5e1 ≈ (0.796, 0.835, 0.882) → linear ≈ (0.597, 0.665, 0.753)
+    r, g, b = color[0], color[1], color[2]
+    return abs(r - 0.597) < 0.03 and abs(g - 0.665) < 0.03 and abs(b - 0.753) < 0.03
+
+
 def apply_pbr_material(mat, mat_key):
-    """PBR仕上げ。既存画像テクスチャまたは custom 指定時はテクスチャノードを完全維持"""
+    """PBR仕上げ。既存画像テクスチャ・glTF意図カラー・Emissionを保護しつつ質感補助を行う"""
     nt = ensure_node_tree(mat)
     if nt is None:
         return
@@ -344,22 +377,27 @@ def apply_pbr_material(mat, mat_key):
     if not nt.links:
         nt.links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
 
-    # 既存テクスチャも custom も無い場合のみプリセット色を反映
-    if not has_texture and mat_key != "custom":
-        set_input_safe(bsdf, "Base Color", existing_color if mat_key == "plastic" else preset["color"])
+    if mat_key == "glass":
+        # Cycles で美しいクリスタル屈折・透過を出す物理ガラス設定
+        set_input_safe(bsdf, "Base Color", (0.94, 0.97, 1.0, 1.0))
+        set_input_safe(bsdf, "Metallic", 0.0)
+        set_input_safe(bsdf, "Roughness", 0.04)
+        set_input_safe(bsdf, "IOR", 1.56)
+        set_input_safe(bsdf, "Transmission Weight", 0.95)
+        set_input_safe(bsdf, "Alpha", 1.0)
+    else:
+        # glTF 側の意図的カラー（既定灰色以外）とテクスチャを絶対保護
+        if not has_texture and mat_key != "custom" and _is_default_three_gray(existing_color):
+            set_input_safe(bsdf, "Base Color", preset["color"])
 
-    if mat_key != "custom":
-        set_input_safe(bsdf, "Roughness", preset.get("roughness", 0.5))
-        set_input_safe(bsdf, "Metallic", preset.get("metallic", 0.0))
-        if "coat" in preset:
-            set_input_safe(bsdf, "Coat Weight", preset["coat"])
-        if "sheen" in preset:
-            set_input_safe(bsdf, "Sheen Weight", preset["sheen"])
-        if "sss" in preset:
-            set_input_safe(bsdf, "Subsurface Weight", preset["sss"])
-            set_input_safe(bsdf, "Subsurface Scale", 0.015)
-        if "transmission" in preset:
-            set_input_safe(bsdf, "Transmission Weight", preset["transmission"])
+        if mat_key != "custom":
+            if "coat" in preset:
+                set_input_safe(bsdf, "Coat Weight", 0.14 if mat_key == "wood" else preset["coat"])
+            if "sheen" in preset:
+                set_input_safe(bsdf, "Sheen Weight", 0.42 if mat_key == "fabric" else preset["sheen"])
+            if "sss" in preset:
+                set_input_safe(bsdf, "Subsurface Weight", preset["sss"])
+                set_input_safe(bsdf, "Subsurface Scale", 0.015)
 
     if img_node is not None and "Base Color" in bsdf.inputs and not bsdf.inputs["Base Color"].is_linked:
         nt.links.new(img_node.outputs["Color"], bsdf.inputs["Base Color"])
@@ -555,15 +593,7 @@ def setup_studio(
     if style_mode == "toon" and toon_engine.upper() == "EEVEE":
         set_eevee_engine(scene)
     else:
-        scene.render.engine = "CYCLES"
-        scene.cycles.device = "CPU"
-        try:
-            prefs = bpy.context.preferences.addons["cycles"].preferences
-            prefs.get_devices()
-            if any(d.type != "CPU" for d in prefs.devices):
-                scene.cycles.device = "GPU"
-        except Exception:
-            pass
+        enable_cycles_gpu(scene)
         scene.cycles.use_denoising = True
 
     # 背景ワールド

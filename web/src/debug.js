@@ -103,6 +103,7 @@ export class DebugManager {
     this.envTexture = envTexture;
 
     this.shading = 'pbr';
+    this.nightMode = false;
     this.flags = {
       grid: true,
       bbox: false,
@@ -219,7 +220,13 @@ export class DebugManager {
     } else {
       this.scene.environment = this.envTexture;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.05;
+      if (this.nightMode && !this.flags.colorId) {
+        this.scene.environmentIntensity = 0.08;
+        this.renderer.toneMappingExposure = 0.72;
+      } else {
+        this.scene.environmentIntensity = 1.0;
+        this.renderer.toneMappingExposure = 1.05;
+      }
     }
 
     if (!modelRoot) return;
@@ -284,6 +291,10 @@ export class DebugManager {
         m.visible = src.visible;
       }
     }
+  }
+
+  setNightMode(enabled) {
+    this.nightMode = Boolean(enabled);
   }
 
   setShading(shading, modelRoot) {

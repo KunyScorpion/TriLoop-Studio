@@ -1,0 +1,690 @@
+{
+  "sceneId": "western_salon",
+  "title": "洋館の夜の応接サロン（Western Salon at Night）",
+  "version": "1.0.0",
+  "coordinateSystem": {
+    "unit": "meter (1.0 = 1m)",
+    "handedness": "right-handed (Three.js)",
+    "upAxis": "+Y",
+    "floorY": 0.0,
+    "origin": "1階サロン床の中心（topdown.jpg の破線交点）",
+    "axes": {
+      "+X": "東（図面右：時計コンソール・鏡・NE両開き扉側）",
+      "-X": "西（図面左：暖炉・アンティークチェスト・階段室張り出し側）",
+      "-Z": "北（図面上：NWアーチ扉・中央サイドボード・NE植物コンソール側）",
+      "+Z": "南（図面下：1F南両開き扉2箇所・2F木製バルコニー側）"
+    },
+    "rotYConvention": {
+      "unit": "radians",
+      "localFront": "+Z",
+      "facingSouth(+Z)": 0.0,
+      "facingEast(+X)": 1.5708,
+      "facingNorth(-Z)": 3.1416,
+      "facingWest(-X)": -1.5708
+    },
+    "depthMapPolicy": "depth.jpg は displacementMap に使用せず、cameraPresets.main の視点推定および手前手すり・家具・壁の前後遮蔽整合チェックのみに使用する。"
+  },
+  "room": {
+    "salon": {
+      "width": 8.4,
+      "depth": 6.6,
+      "ceilingHeight": 5.4,
+      "floorY": 0.0,
+      "wallThickness": 0.28,
+      "bounds": {
+        "minX": -4.2,
+        "maxX": 4.2,
+        "minY": 0.0,
+        "maxY": 5.4,
+        "minZ": -3.3,
+        "maxZ": 3.3
+      },
+      "notes": "topdown.jpg の床内寸比率と家具実寸から 8.4m x 6.6m を採用。天井高 5.4m は diagonal.jpg / farside.jpg の1F腰壁・大型アーチ鏡・2Fバルコニー扉と装飾パネルの積み上げから算出。"
+    },
+    "stairwell": {
+      "side": "west (-X protrusion)",
+      "width": 2.8,
+      "depth": 4.4,
+      "floorY": 0.0,
+      "ceilingHeight": 5.4,
+      "bounds": {
+        "minX": -7.0,
+        "maxX": -4.2,
+        "minY": 0.0,
+        "maxY": 5.4,
+        "minZ": -1.1,
+        "maxZ": 3.3
+      },
+      "stairStructure": {
+        "layout": "u_switchback_180",
+        "totalSteps": 16,
+        "lowerFlightSteps": 8,
+        "upperFlightSteps": 8,
+        "riserHeight": 0.165,
+        "treadDepth": 0.28,
+        "flightWidth": 1.15,
+        "midLandingY": 1.32,
+        "topLandingY": 2.64,
+        "directionNote": "topdown.jpg 準拠で西階段室内に北行き下段8段→北側踊り場(Y=1.32m)→180°折り返し南行き上段8段→南西2F踊り場(Y=2.64m)を構成し、door_west_2f 経由で2Fバルコニーと接続する。farside.jpg のサロン南側吹き抜け階段演出を再現する場合は南壁沿いの折り返し階段モジュールを追加切替可能とする。"
+      }
+    },
+    "balcony": {
+      "floorY": 2.64,
+      "slabThickness": 0.28,
+      "soffitY": 2.36,
+      "depth": 1.4,
+      "bounds": {
+        "minX": -4.2,
+        "maxX": 4.2,
+        "minZ": 3.3,
+        "maxZ": 4.7
+      },
+      "railing": {
+        "height": 0.86,
+        "topY": 3.5,
+        "balusterSpacing": 0.14,
+        "newelPostWidth": 0.14,
+        "frontZ": 3.3,
+        "stairOpeningXRange": [0.6, 1.65],
+        "segments": [
+          {
+            "id": "rail_south_west_span",
+            "from": [-4.2, 2.64, 3.3],
+            "to": [0.6, 2.64, 3.3],
+            "note": "main.jpg / depth.jpg の左下前景から中央下へ斜めに走る主手すり"
+          },
+          {
+            "id": "rail_stair_return",
+            "from": [0.6, 2.64, 3.3],
+            "to": [0.6, 2.64, 4.15],
+            "note": "main.jpg / depth.jpg 左下最前面（最明部）と diagonal.jpg 中央階段口を形成する折り返し手すり"
+          },
+          {
+            "id": "rail_south_east_span",
+            "from": [1.65, 2.64, 3.3],
+            "to": [4.2, 2.64, 3.3],
+            "note": "diagonal.jpg 右下および farside.jpg 上部左側の東側手すり"
+          }
+        ]
+      }
+    },
+    "wallPanels": {
+      "baseboardHeight": 0.18,
+      "dadoRailY": 0.95,
+      "upperPanelYRange": [1.05, 4.55],
+      "friezeAndCorniceYRange": [4.55, 5.4],
+      "cofferedCeiling": true,
+      "ceilingMedallionPos": [0.0, 5.4, 0.0],
+      "panelBays": {
+        "north": "5区画（NWアーチ扉 / 燭台パネル / 中央鏡パネル / 燭台パネル / NE鏡パネル）",
+        "west": "4区画（北燭台パネル / 中央暖炉・鏡パネル / 南燭台パネル / SWチェスト・鏡パネル）＋2Fバルコニー西側白扉",
+        "east": "4区画（NE両開き扉 / 北燭台パネル / 中央鏡・時計台パネル / 南燭台・SE観葉植物パネル）",
+        "south": "1F 3区画（南西両開き扉 / 中央額縁パネル / 南東両開き扉）、2Fギャラリー奥壁（両側扉2＋中央カーテン窓＋燭台2）"
+      }
+    }
+  },
+  "cameraPresets": {
+    "main": {
+      "pos": [2.55, 4.68, 4.28],
+      "target": [-0.22, 1.28, -0.35],
+      "fov": 49,
+      "aspect": 1.833,
+      "refImage": "main.jpg",
+      "depthCheck": {
+        "refDepthImage": "depth.jpg",
+        "expectedOrderNearToFar": [
+          "rail_stair_return (約1.5m・最手前白)",
+          "rail_south_west_span 中央親柱 (約2.1m・南ソファ左端を一部遮蔽)",
+          "東壁エッジ・console_east_clock (約3.5〜4.5m・右下)",
+          "chandelier_main 下端 (約5.0m・中央上)",
+          "sofa_3_south & sofa_2_east (約5.3〜5.5m)",
+          "coffee_table_center & 花瓶 (約6.3〜6.5m・画面中央)",
+          "antique_chest_sw (約6.6m・左中景)",
+          "console_table_ne (約7.2m・右奥)",
+          "sofa_2_west & sofa_3_north (約7.3〜7.5m)",
+          "fireplace_west (約8.1m・左奥)",
+          "北西コーナー [-4.2, 0, -3.3] (約11.0m・最遠暗部)"
+        ]
+      }
+    },
+    "diagonal": {
+      "pos": [1.6, 4.82, 4.55],
+      "target": [-0.12, 1.68, -0.55],
+      "fov": 60,
+      "aspect": 1.836,
+      "refImage": "diagonal.jpg",
+      "notes": "2Fバルコニー中央やや東寄りからの広角俯瞰。格天井・左端の2F白扉・中央手前の階段降り口・右壁の大型鏡を一体で収める。"
+    },
+    "farside": {
+      "pos": [2.85, 4.0, -2.95],
+      "target": [-0.35, 1.35, 1.15],
+      "fov": 54,
+      "aspect": 1.836,
+      "refImage": "farside.jpg",
+      "notes": "北東上部から南西方向を見下ろす逆アングル。右手に西壁（暖炉・SWチェスト）、正面奥に2Fバルコニーと折り返し階段を配置。"
+    }
+  },
+  "propsCatalog": {
+    "sofa_3seater": {
+      "index": 1,
+      "nameJa": "3人掛けソファ",
+      "nameEn": "3-Seater Sofa",
+      "size": [2.24, 0.98, 0.9],
+      "module": "parts/sofa.js",
+      "exportName": "buildSofa3Seater",
+      "anchor": "bottom",
+      "style": "ロココ調彫刻木枠・オリーブグリーンボタン留め背もたれ・座面3分割・クッション2個・猫脚"
+    },
+    "sofa_2seater": {
+      "index": 2,
+      "nameJa": "2人掛けソファ",
+      "nameEn": "2-Seater Sofa",
+      "size": [1.62, 0.96, 0.88],
+      "module": "parts/sofa.js",
+      "exportName": "buildSofa2Seater",
+      "anchor": "bottom",
+      "style": "3人掛けと同シリーズのロココ調2人掛け・座面2分割・クッション2個・猫脚"
+    },
+    "coffee_table": {
+      "index": 3,
+      "nameJa": "楕円ローテーブル",
+      "nameEn": "Coffee Table",
+      "size": [1.6, 0.5, 0.96],
+      "decorTotalHeight": 1.12,
+      "module": "parts/coffee_table.js",
+      "exportName": "buildCoffeeTable",
+      "anchor": "bottom",
+      "style": "ウォルナット楕円天板・装飾幕板・猫脚4本・中央大型花瓶ブーケ＆洋書・ティーセット付属"
+    },
+    "chandelier": {
+      "index": 4,
+      "nameJa": "シャンデリア",
+      "nameEn": "Crystal Chandelier",
+      "size": [1.45, 2.05, 1.45],
+      "module": "parts/chandelier.js",
+      "exportName": "buildChandelier",
+      "anchor": "bottom",
+      "style": "真鍮フレーム＋クリスタルビーズ連鎖の釣鐘シルエット・蝋燭アーム12〜16灯・下部ドロップ装飾"
+    },
+    "fireplace": {
+      "index": 5,
+      "nameJa": "マントルピース・暖炉",
+      "nameEn": "Fireplace & Mantelpiece",
+      "size": [1.56, 1.28, 0.52],
+      "module": "parts/fireplace.js",
+      "exportName": "buildFireplace",
+      "anchor": "bottom",
+      "style": "彫刻石材マントルピース・アーチ炉口・炉床石板・鉄製薪受けと薪・上部マントル装飾（地球儀2＆花鉢）"
+    },
+    "arched_mirror": {
+      "index": 6,
+      "nameJa": "金縁アーチ鏡",
+      "nameEn": "Arched Wall Mirror",
+      "size": [1.12, 2.15, 0.08],
+      "module": "parts/arched_mirror.js",
+      "exportName": "buildArchedMirror",
+      "anchor": "bottom",
+      "style": "バロック／ロココ調金箔彫刻アーチ額縁・頂部アカンサス冠装飾・やや経年調の鏡面"
+    },
+    "side_table_lamp": {
+      "index": 7,
+      "nameJa": "サイドテーブル＆ランプ",
+      "nameEn": "End Table with Lamp",
+      "size": [0.56, 1.24, 0.56],
+      "tableTopY": 0.62,
+      "module": "parts/side_table_lamp.js",
+      "exportName": "buildSideTableLamp",
+      "anchor": "bottom",
+      "style": "丸型木製ペデスタル3脚テーブル(H=0.62m)＋フリンジ付プリーツシェード卓上ランプ＋カップ類"
+    },
+    "console_table": {
+      "index": 8,
+      "nameJa": "コンソールテーブル",
+      "nameEn": "Console Table",
+      "size": [1.48, 0.84, 0.48],
+      "decorTotalHeight": 1.38,
+      "module": "parts/console_table.js",
+      "exportName": "buildConsoleTable",
+      "anchor": "bottom",
+      "style": "引き出し3杯付ウォルナット壁付けコンソール・細身猫脚・variant で鉢植え3点／置時計仕様を切替"
+    },
+    "antique_chest": {
+      "index": 9,
+      "nameJa": "アンティークチェスト",
+      "nameEn": "Antique Chest of Drawers",
+      "size": [1.06, 0.92, 0.52],
+      "decorTotalHeight": 1.45,
+      "module": "parts/antique_chest.js",
+      "exportName": "buildAntiqueChest",
+      "anchor": "bottom",
+      "style": "湾曲フロント4段引き出し猫脚チェスト・真鍮取っ手・地球儀＆花瓶付属（北中央サイドボードも幅広 variant で流用）"
+    }
+  },
+  "architecturalProps": {
+    "persian_rug": {
+      "nameJa": "ペルシャ絨毯ラグ",
+      "size": [4.3, 0.012, 3.3],
+      "module": "parts/room_shell.js",
+      "exportName": "buildPersianRug"
+    },
+    "wall_sconce": {
+      "nameJa": "壁掛け2灯燭台",
+      "size": [0.32, 0.42, 0.22],
+      "module": "parts/lighting.js",
+      "exportName": "buildWallSconce"
+    },
+    "staircase_switchback": {
+      "nameJa": "180°折り返し木製階段（16段）",
+      "size": [2.4, 2.64, 4.1],
+      "module": "parts/staircase.js",
+      "exportName": "buildStaircase"
+    },
+    "balcony_railing": {
+      "nameJa": "2階バルコニー木製手すり一式",
+      "size": [8.4, 0.86, 0.95],
+      "module": "parts/balcony.js",
+      "exportName": "buildBalconyRailing"
+    },
+    "door_arched": {
+      "nameJa": "白塗りアーチ片開き扉",
+      "size": [1.1, 2.4, 0.14],
+      "module": "parts/doors.js",
+      "exportName": "buildArchedDoor"
+    },
+    "door_double": {
+      "nameJa": "濃茶木製両開き扉",
+      "size": [1.4, 2.22, 0.14],
+      "module": "parts/doors.js",
+      "exportName": "buildDoubleDoor"
+    },
+    "door_single": {
+      "nameJa": "2Fパネル片開き扉",
+      "size": [0.98, 2.18, 0.14],
+      "module": "parts/doors.js",
+      "exportName": "buildSingleDoor"
+    },
+    "potted_plant_stand": {
+      "nameJa": "コーナー観葉植物スタンド",
+      "size": [0.5, 1.05, 0.5],
+      "module": "parts/decor.js",
+      "exportName": "buildCornerPlant"
+    }
+  },
+  "lighting": {
+    "mood": "夜の暖色キャンドル＆ランプ照明と、深い青灰色の環境光による高コントラストな洋館夜景（main.jpg 準拠）",
+    "ambient": {
+      "hemisphereSky": "#2c3854",
+      "hemisphereGround": "#1e1612",
+      "intensity": 0.35
+    },
+    "sources": [
+      {
+        "id": "light_chandelier_key",
+        "type": "point",
+        "pos": [0.0, 3.85, 0.0],
+        "color": "#ffcf86",
+        "intensity": 3.2,
+        "distance": 11.0,
+        "castShadow": true
+      },
+      {
+        "id": "light_lamp_nw_west",
+        "type": "point",
+        "pos": [-2.18, 1.05, -1.2],
+        "color": "#ffd59a",
+        "intensity": 1.4,
+        "distance": 4.2,
+        "castShadow": false
+      },
+      {
+        "id": "light_lamp_nw_north",
+        "type": "point",
+        "pos": [-1.48, 1.05, -1.58],
+        "color": "#ffd59a",
+        "intensity": 1.4,
+        "distance": 4.2,
+        "castShadow": false
+      },
+      {
+        "id": "light_lamp_ne",
+        "type": "point",
+        "pos": [1.8, 1.05, -1.38],
+        "color": "#ffd59a",
+        "intensity": 1.4,
+        "distance": 4.2,
+        "castShadow": false
+      },
+      {
+        "id": "light_fireplace_embers",
+        "type": "point",
+        "pos": [-3.82, 0.42, 0.0],
+        "color": "#ff8c3a",
+        "intensity": 0.9,
+        "distance": 3.8,
+        "castShadow": false
+      },
+      {
+        "id": "light_sconces_group",
+        "type": "point_group",
+        "count": 8,
+        "color": "#ffbe6b",
+        "intensityEach": 0.65,
+        "distance": 3.2,
+        "note": "各 wall_sconce の pos から壁法線方向へ +0.16m、高さ +0.14m の位置に配置してクリーム壁面に暖かい光輪を描く"
+      }
+    ]
+  },
+  "placements": [
+    {
+      "id": "rug_main",
+      "type": "persian_rug",
+      "pos": [0.0, 0.0, 0.0],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true,
+      "note": "中央4ソファとローテーブルの下に敷く。空間検証時は上載家具との接触を userData.spatial.allowOverlapWith で許容。"
+    },
+    {
+      "id": "coffee_table_center",
+      "type": "coffee_table",
+      "pos": [0.0, 0.0, 0.0],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "chandelier_main",
+      "type": "chandelier",
+      "pos": [0.0, 3.35, 0.0],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false,
+      "note": "最下クリスタルY=3.35m、高さ2.05mで天井メダリオンY=5.40mに接合"
+    },
+    {
+      "id": "sofa_3_north",
+      "type": "sofa_3seater",
+      "pos": [0.0, 0.0, -1.5],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "sofa_3_south",
+      "type": "sofa_3seater",
+      "pos": [0.0, 0.0, 1.5],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "sofa_2_west",
+      "type": "sofa_2seater",
+      "pos": [-2.05, 0.0, 0.0],
+      "rotY": 1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "sofa_2_east",
+      "type": "sofa_2seater",
+      "pos": [2.05, 0.0, 0.0],
+      "rotY": -1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "side_table_lamp_nw_west",
+      "type": "side_table_lamp",
+      "pos": [-2.18, 0.0, -1.2],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "side_table_lamp_nw_north",
+      "type": "side_table_lamp",
+      "pos": [-1.48, 0.0, -1.58],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "side_table_lamp_ne",
+      "type": "side_table_lamp",
+      "pos": [1.8, 0.0, -1.38],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "fireplace_west",
+      "type": "fireplace",
+      "pos": [-3.94, 0.0, 0.0],
+      "rotY": 1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "mirror_west_fireplace",
+      "type": "arched_mirror",
+      "pos": [-4.16, 1.38, 0.0],
+      "rotY": 1.5708,
+      "scale": [1.12, 1.08, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "antique_chest_sw",
+      "type": "antique_chest",
+      "pos": [-3.93, 0.0, 2.2],
+      "rotY": 1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "mirror_west_sw",
+      "type": "arched_mirror",
+      "pos": [-4.16, 1.22, 2.2],
+      "rotY": 1.5708,
+      "scale": [1.0, 1.02, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_west_north",
+      "type": "wall_sconce",
+      "pos": [-4.16, 2.25, -1.55],
+      "rotY": 1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_west_south",
+      "type": "wall_sconce",
+      "pos": [-4.16, 2.25, 1.22],
+      "rotY": 1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "door_north_nw",
+      "type": "door_arched",
+      "pos": [-2.85, 0.0, -3.26],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "sideboard_north_center",
+      "type": "antique_chest",
+      "pos": [0.0, 0.0, -3.02],
+      "rotY": 0.0,
+      "scale": [1.46, 0.98, 0.96],
+      "grounded": true,
+      "variant": "north_sideboard"
+    },
+    {
+      "id": "mirror_north_center",
+      "type": "arched_mirror",
+      "pos": [0.0, 1.32, -3.26],
+      "rotY": 0.0,
+      "scale": [1.12, 1.05, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "console_table_ne",
+      "type": "console_table",
+      "pos": [2.68, 0.0, -3.04],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true,
+      "variant": "three_potted_plants"
+    },
+    {
+      "id": "mirror_north_ne",
+      "type": "arched_mirror",
+      "pos": [2.68, 1.32, -3.26],
+      "rotY": 0.0,
+      "scale": [1.06, 1.05, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_north_west",
+      "type": "wall_sconce",
+      "pos": [-1.5, 2.25, -3.26],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_north_east",
+      "type": "wall_sconce",
+      "pos": [1.42, 2.25, -3.26],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "door_east_ne",
+      "type": "door_double",
+      "pos": [4.16, 0.0, -2.05],
+      "rotY": -1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "console_east_clock",
+      "type": "console_table",
+      "pos": [3.94, 0.0, 0.1],
+      "rotY": -1.5708,
+      "scale": [0.76, 0.96, 1.0],
+      "grounded": true,
+      "variant": "mantel_clock"
+    },
+    {
+      "id": "mirror_east_center",
+      "type": "arched_mirror",
+      "pos": [4.16, 1.25, 0.1],
+      "rotY": -1.5708,
+      "scale": [1.12, 1.08, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_east_north",
+      "type": "wall_sconce",
+      "pos": [4.16, 2.25, -0.88],
+      "rotY": -1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_east_south",
+      "type": "wall_sconce",
+      "pos": [4.16, 2.25, 1.3],
+      "rotY": -1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "plant_stand_se",
+      "type": "potted_plant_stand",
+      "pos": [3.7, 0.0, 2.65],
+      "rotY": -2.3562,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "door_south_west_1f",
+      "type": "door_double",
+      "pos": [-2.35, 0.0, 3.26],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "door_south_east_1f",
+      "type": "door_double",
+      "pos": [2.35, 0.0, 3.26],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "staircase_west_stairwell",
+      "type": "staircase_switchback",
+      "pos": [-5.6, 0.0, 1.1],
+      "rotY": 0.0,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": true
+    },
+    {
+      "id": "balcony_railing_south",
+      "type": "balcony_railing",
+      "pos": [0.0, 2.64, 3.3],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false,
+      "note": "2Fバルコニー床 Y=2.64m 上に配置（手すり天端 Y=3.50m）"
+    },
+    {
+      "id": "door_west_2f",
+      "type": "door_single",
+      "pos": [-4.18, 2.64, 3.85],
+      "rotY": 1.5708,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false,
+      "note": "diagonal.jpg 左端の2F白扉。西階段室の2F踊り場と2Fバルコニーを連絡。"
+    },
+    {
+      "id": "door_south_2f_west",
+      "type": "door_single",
+      "pos": [-2.1, 2.64, 4.66],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "door_south_2f_east",
+      "type": "door_single",
+      "pos": [2.1, 2.64, 4.66],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_south_2f_west",
+      "type": "wall_sconce",
+      "pos": [-1.15, 4.25, 4.66],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    },
+    {
+      "id": "sconce_south_2f_east",
+      "type": "wall_sconce",
+      "pos": [1.15, 4.25, 4.66],
+      "rotY": 3.1416,
+      "scale": [1.0, 1.0, 1.0],
+      "grounded": false
+    }
+  ]
+}

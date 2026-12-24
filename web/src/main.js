@@ -343,7 +343,50 @@ function populateComparePresetUI() {
   }
 }
 
+function syncSceneLighting() {
+  const isNight =
+    Boolean(modelParams?.nightMode) &&
+    debugManager.shading === 'pbr' &&
+    !debugManager.flags.colorId;
+  debugManager.setNightMode(isNight);
+
+  if (isNight) {
+    hemiLight.color.setHex(0x203052);
+    hemiLight.groundColor.setHex(0x120c09);
+    hemiLight.intensity = 0.14;
+
+    keyLight.color.setHex(0x88a2d4);
+    keyLight.intensity = 0.04;
+    keyLight.castShadow = false;
+
+    fillLight.color.setHex(0x3f5680);
+    fillLight.intensity = 0.04;
+
+    rimLight.color.setHex(0x4c648f);
+    rimLight.intensity = 0.05;
+
+    shadowFloor.visible = false;
+  } else {
+    hemiLight.color.setHex(0xf3f7ff);
+    hemiLight.groundColor.setHex(0x383e4d);
+    hemiLight.intensity = 0.72;
+
+    keyLight.color.setHex(0xfff6ea);
+    keyLight.intensity = 1.85;
+    keyLight.castShadow = true;
+
+    fillLight.color.setHex(0xcbe0ff);
+    fillLight.intensity = 0.75;
+
+    rimLight.color.setHex(0xeef2ff);
+    rimLight.intensity = 0.9;
+
+    shadowFloor.visible = true;
+  }
+}
+
 function rebuildModel({ fit = false } = {}) {
+  syncSceneLighting();
   if (currentModelRoot) {
     clearMaterialCachesForModel(currentModelRoot);
     scene.remove(currentModelRoot);
@@ -577,6 +620,8 @@ document.querySelectorAll('[data-view]').forEach((btn) => {
 
 document.querySelectorAll('[data-shading]').forEach((btn) => {
   btn.addEventListener('click', () => {
+    debugManager.shading = btn.dataset.shading === 'toon' ? 'toon' : 'pbr';
+    syncSceneLighting();
     debugManager.setShading(btn.dataset.shading, currentModelRoot);
     syncToolbarButtons();
   });
@@ -677,10 +722,10 @@ if (initView === 'quad' || initView === 'sheet' || initView === 'compare') {
 }
 const debugFolder = gui.addFolder('AI視覚デバッグ');
 const debugControllers = [
-  debugFolder.add(debugManager.flags, 'grid').name('床グリッド & XYZ軸').onChange(() => debugManager.applyAppearance(currentModelRoot)),
-  debugFolder.add(debugManager.flags, 'bbox').name('バウンディングボックス').onChange(() => debugManager.applyAppearance(currentModelRoot)),
-  debugFolder.add(debugManager.flags, 'colorId').name('カラーID表示').onChange(() => debugManager.applyAppearance(currentModelRoot)),
-  debugFolder.add(debugManager.flags, 'wireframe').name('ワイヤーフレーム').onChange(() => debugManager.applyAppearance(currentModelRoot)),
+  debugFolder.add(debugManager.flags, 'grid').name('床グリッド & XYZ軸').onChange(() => { syncSceneLighting(); debugManager.applyAppearance(currentModelRoot); }),
+  debugFolder.add(debugManager.flags, 'bbox').name('バウンディングボックス').onChange(() => { syncSceneLighting(); debugManager.applyAppearance(currentModelRoot); }),
+  debugFolder.add(debugManager.flags, 'colorId').name('カラーID表示').onChange(() => { syncSceneLighting(); debugManager.applyAppearance(currentModelRoot); }),
+  debugFolder.add(debugManager.flags, 'wireframe').name('ワイヤーフレーム').onChange(() => { syncSceneLighting(); debugManager.applyAppearance(currentModelRoot); }),
 ];
 
 const refFolder = gui.addFolder('参照画像オニオンスキン');
@@ -1102,12 +1147,16 @@ window.__MODELER__ = {
     return viewport.getMode();
   },
   setShading(shading) {
+    debugManager.shading = shading === 'toon' ? 'toon' : 'pbr';
+    syncSceneLighting();
     debugManager.setShading(shading, currentModelRoot);
     syncToolbarButtons();
     viewport.render();
     return debugManager.shading;
   },
   setDebug(opts = {}) {
+    debugManager.flags = { ...debugManager.flags, ...opts };
+    syncSceneLighting();
     debugManager.setFlags(opts, currentModelRoot);
     syncDebugGUI();
     viewport.render();

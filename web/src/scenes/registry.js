@@ -41,14 +41,14 @@ export const SCENES = Object.entries(sceneModules)
     };
   })
   .sort((a, b) => {
-    // dragon_santa を既定の先頭とし、残りは ID 昇順で安定ソート
-    if (a.id === 'dragon_santa' && b.id !== 'dragon_santa') return -1;
-    if (b.id === 'dragon_santa' && a.id !== 'dragon_santa') return 1;
+    // western_salon を既定の先頭とし、残りは ID 昇順で安定ソート
+    if (a.id === 'western_salon' && b.id !== 'western_salon') return -1;
+    if (b.id === 'western_salon' && a.id !== 'western_salon') return 1;
     return a.id.localeCompare(b.id, 'en');
   });
 
 export const DEFAULT_SCENE_ID =
-  SCENES.find((s) => s.id === 'dragon_santa')?.id || SCENES[0]?.id || '';
+  SCENES.find((s) => s.id === 'western_salon')?.id || SCENES[0]?.id || '';
 
 /**
  * 登録済みシーンのメタ情報一覧を返す

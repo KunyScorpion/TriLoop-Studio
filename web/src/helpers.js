@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries as mergeBufferGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * Blender 連携メタデータの既定値
@@ -526,6 +527,92 @@ export const H = {
       material: 'metal',
       bevelWidth: 0.003,
     });
+  },
+
+  /**
+   * 水平面（XZ面）向けの押し出し形状（天板・幕板・床タイル・台座用）
+   * ジオメトリへ rotateX(-Math.PI * 0.5) を焼き込んでからアンカー調整するため、
+   * 既定の anchor: 'bottom' でも回転オフセットズレを起こさず底面 Y = 0・XZ中心一致で生成される。
+   * @param {object} opts - shape / points([x,z][]), height/depth, bevel*, curveSegments 等
+   */
+  flatExtrude(opts = {}) {
+    let shape = opts.shape;
+    if (!shape && Array.isArray(opts.points) && opts.points.length >= 3) {
+      shape = new THREE.Shape();
+      opts.points.forEach((p, idx) => {
+        const x = Array.isArray(p) ? p[0] : p.x;
+        const y = Array.isArray(p) ? p[1] : p.y;
+        if (idx === 0) shape.moveTo(x, y);
+        else shape.lineTo(x, y);
+      });
+      shape.closePath();
+    }
+    if (!shape) {
+      throw new Error('H.flatExtrude: shape または 3点以上の points を指定してください。');
+    }
+    const height = opts.height ?? opts.depth ?? 0.04;
+    const bevelEnabled = opts.bevelEnabled !== undefined ? opts.bevelEnabled : true;
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: height,
+      bevelEnabled,
+      bevelThickness: opts.bevelThickness ?? 0.004,
+      bevelSize: opts.bevelSize ?? 0.004,
+      bevelSegments: opts.bevelSegments ?? 2,
+      curveSegments: opts.curveSegments ?? 24,
+    });
+    geo.rotateX(-Math.PI * 0.5);
+    return finalizeMesh(geo, opts, {
+      style: 'pbr',
+      category: 'hard_surface',
+      material: 'wood',
+      bevelWidth: 0.003,
+    });
+  },
+
+  /**
+   * ExtrudeGeometry などのメッシュの UV を BBox 基準 [0, 1]×[0, 1]（x→u, y→v）へ正規化する
+   * camberZ > 0 を指定すると前面（z > midZ）へ滑らかなクッション膨らみを同時付与する
+   * @param {THREE.Mesh} mesh - 対象メッシュ
+   * @param {object} [opts] - { camberZ = 0 }
+   * @returns {THREE.Mesh} 正規化済みメッシュ（チェーン可能）
+   */
+  normalizeShapeUV(mesh, opts = {}) {
+    const camberZ = opts.camberZ ?? 0;
+    const geo = mesh?.geometry;
+    if (!geo) return mesh;
+    geo.computeBoundingBox();
+    const box = geo.boundingBox;
+    if (!box) return mesh;
+
+    const sizeX = Math.max(1e-5, box.max.x - box.min.x);
+    const sizeY = Math.max(1e-5, box.max.y - box.min.y);
+    const midZ = (box.min.z + box.max.z) * 0.5;
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const u = (x - box.min.x) / sizeX;
+      const v = (y - box.min.y) / sizeY;
+      if (uv) {
+        uv.setXY(i, u, v);
+      }
+      if (camberZ !== 0 && z > midZ) {
+        const archFactor = Math.sin(THREE.MathUtils.clamp(u, 0, 1) * Math.PI);
+        const vertFactor = Math.sin(THREE.MathUtils.clamp(v, 0, 1) * Math.PI);
+        pos.setZ(i, z + camberZ * (0.35 + 0.65 * archFactor) * vertFactor);
+      }
+    }
+    if (uv) uv.needsUpdate = true;
+    if (camberZ !== 0) {
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+    }
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    return mesh;
   },
 
   /**
@@ -1091,6 +1178,90 @@ export const H = {
   },
 
   /**
+   * 一時メッシュの transform（または指定 Matrix4）を焼き込んだ BufferGeometry を取り出し、一時リソースを安全に破棄する
+   * 繰り返しパーツを H.mergeGeometries でマテリアル単位に結合する用途で使用する
+   * @param {THREE.Mesh} mesh - 焼き込み対象の一時メッシュ
+   * @param {THREE.Matrix4|null} [matrixOverride=null] - 明示的に適用する変換行列
+   * @returns {THREE.BufferGeometry} 変換済みジオメトリ
+   */
+  bakeGeometry(mesh, matrixOverride = null) {
+    mesh.updateMatrix();
+    const mat = matrixOverride || mesh.matrix;
+    const geo = mesh.geometry.clone();
+    geo.applyMatrix4(mat);
+    mesh.geometry.dispose();
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (m && typeof m.dispose === 'function') m.dispose();
+      }
+    }
+    return geo;
+  },
+
+  /**
+   * 複数の BufferGeometry を非インデックス化・属性統一（position/normal/uv）の上で安全に結合する
+   * クリスタルビーズ鎖・花弁・葉・手すり子などの軽量結合に使用する
+   * @param {THREE.BufferGeometry[]} geometries - 結合対象ジオメトリ配列
+   * @param {object} [opts] - { returnGeometry?: boolean, ...finalizeMesh オプション }
+   * @returns {THREE.Mesh|THREE.BufferGeometry|null}
+   */
+  mergeGeometries(geometries, opts = {}) {
+    const valid = [];
+    for (const raw of geometries || []) {
+      if (!raw || !raw.attributes?.position || raw.attributes.position.count === 0) continue;
+      const g = raw.index ? raw.toNonIndexed() : raw.clone();
+      if (!g.attributes.normal) {
+        g.computeVertexNormals();
+      }
+      const posCount = g.attributes.position.count;
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posCount * 2), 2));
+      }
+      for (const key of Object.keys(g.attributes)) {
+        if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+          g.deleteAttribute(key);
+        }
+      }
+      valid.push(g);
+    }
+    if (valid.length === 0) return null;
+
+    let merged = null;
+    if (valid.length === 1) {
+      merged = valid[0];
+    } else {
+      merged = mergeBufferGeometries(valid, false);
+      for (const g of valid) g.dispose();
+      if (!merged) {
+        throw new Error('H.mergeGeometries: ジオメトリ結合に失敗しました（属性不一致の可能性）。');
+      }
+    }
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+
+    if (opts.returnGeometry) {
+      return merged;
+    }
+
+    return finalizeMesh(
+      merged,
+      {
+        anchor: opts.anchor || 'raw',
+        ...opts,
+      },
+      {
+        style: 'pbr',
+        category: 'raw',
+        material: opts.map ? 'custom' : 'plastic',
+        bevelWidth: 0,
+        subdiv: 0,
+        outlineWidth: 0.0016,
+      }
+    );
+  },
+
+  /**
    * 滑らかなエルミート補間（プリセット・カスタムジオメトリでも再利用可能）
    */
   smoothstep,
@@ -1193,6 +1364,91 @@ export const H = {
       subdiv: 2,
       outlineWidth: 0.0025,
     });
+  },
+
+  /**
+   * フローリング・階段・木製パネル向けのプロシージャル板目木目 CanvasTexture を生成する
+   * @param {object} opts - width, height, rows, palette, repeat([x, y]), name
+   */
+  woodPlankTexture(opts = {}) {
+    const width = opts.width ?? 1024;
+    const height = opts.height ?? 1024;
+    const rows = Math.max(2, opts.rows ?? 16);
+    const palette =
+      Array.isArray(opts.palette) && opts.palette.length > 0
+        ? opts.palette
+        : ['#63422b', '#6d4a31', '#5a3c27', '#745036', '#67462e'];
+
+    const tex = H.canvasTexture(
+      (ctx, w, h) => {
+        ctx.fillStyle = palette[0];
+        ctx.fillRect(0, 0, w, h);
+
+        const rowH = h / rows;
+        for (let r = 0; r < rows; r++) {
+          const y = r * rowH;
+          const cols = 3 + (r % 2);
+          const colW = w / cols;
+          const offset = (r % 3) * (colW * 0.35);
+
+          for (let c = -1; c <= cols; c++) {
+            const x = c * colW + offset;
+            ctx.fillStyle = palette[(r * 5 + c + palette.length * 2) % palette.length];
+            ctx.fillRect(x, y, colW, rowH);
+
+            ctx.strokeStyle = 'rgba(38, 22, 12, 0.16)';
+            ctx.lineWidth = 1.4;
+            for (let g = 0; g < 6; g++) {
+              const gy = y + ((g + 0.5) / 6) * rowH + Math.sin(r * 1.7 + g) * 2;
+              ctx.beginPath();
+              ctx.moveTo(x, gy);
+              ctx.bezierCurveTo(
+                x + colW * 0.33,
+                gy + Math.sin(c + g) * 3,
+                x + colW * 0.66,
+                gy - Math.cos(r + g) * 3,
+                x + colW,
+                gy
+              );
+              ctx.stroke();
+            }
+
+            ctx.strokeStyle = 'rgba(180, 130, 88, 0.08)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, y + rowH * 0.35);
+            ctx.lineTo(x + colW, y + rowH * 0.35);
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(30, 17, 10, 0.45)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y + rowH);
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = 'rgba(28, 16, 9, 0.5)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+      },
+      {
+        width,
+        height,
+        name: opts.name || 'wood_plank_tex',
+        wrapS: THREE.RepeatWrapping,
+        wrapT: THREE.RepeatWrapping,
+      }
+    );
+
+    if (Array.isArray(opts.repeat) && opts.repeat.length >= 2) {
+      tex.repeat.set(opts.repeat[0], opts.repeat[1]);
+    }
+    return tex;
   },
 
   /**
